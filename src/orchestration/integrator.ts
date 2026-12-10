@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import {
-  cherryPick, cherryPickAbort, commitAll, headCommit, resetSoft, stageAll, stagedChangedFiles, treeOf, unmergedFiles,
+  cherryPick, cherryPickAbort, commitAll, headCommit, readCommit, resetSoft, stageAll, stagedChangedFiles, treeOf, unmergedFiles,
 } from './git.js'
-import type { GitRunOptions, readCommit } from './git.js'
+import type { GitRunOptions } from './git.js'
 import type { FaultInjector } from './faults.js'
 import type { OrchestrationStore } from './store.js'
 import type { WorktreeManager } from './worktrees.js'
+import type { IntegrationState, OrchestrationState } from './state.js'
 
 export class IntegrationHistoryError extends Error {}
 
@@ -26,6 +27,29 @@ export function verifyAppliedCommit(
     !lines.includes(`(cherry picked from commit ${attempt.commit})`)) {
     throw new Error(`Git commit ${commit.commit} does not match the recorded parent or attempt provenance`)
   }
+}
+
+// 旧恢复曾重建 cherry-pick。以已记录的周期终点逆查实际首父链，并逐条核对应用顺序与来源。
+export async function resolveFinishedIntegration(
+  repository: string, state: OrchestrationState, integration: IntegrationState, options?: GitRunOptions,
+) {
+  if (integration.status !== 'finished' || !integration.head || !integration.tree) {
+    throw new Error(`integration ${integration.integrationId} is not finished`)
+  }
+  let head = await readCommit(repository, integration.head, options)
+  if (head.tree !== integration.tree) throw new Error(`integration ${integration.integrationId} tree does not match its head`)
+  const commits = new Map<string, string>()
+  for (const applied of [...integration.applied].reverse()) {
+    const parent = head.parents[0]
+    if (!parent) throw new Error(`integration ${integration.integrationId} has an incomplete commit chain`)
+    verifyAppliedCommit(head, parent, state.rootId, {
+      attemptId: applied.attemptId, subtaskId: state.attempts[applied.attemptId]!.subtaskId, commit: applied.sourceCommit,
+    })
+    commits.set(applied.attemptId, head.commit)
+    head = await readCommit(repository, parent, options)
+  }
+  if (head.commit !== integration.baseCommit) throw new Error(`integration ${integration.integrationId} has a different base`)
+  return commits
 }
 export const normalizePath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '')
 const comparable = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value

@@ -13,6 +13,19 @@ import type { WorktreeLayout } from './worktrees.js'
 
 // worker 是一个普通的单 Agent Harness：独立 root、独立 worktree、独立会话目录与审批通道。
 // 它没有任何编排或委派工具，工具档位由装配决定，不靠提示词约束。
+export interface WorkerDependency {
+  subtaskId: string
+  attemptId: string
+  integrationId: string
+  sourceCommit: string
+  appliedCommit: string
+  replayed: boolean
+  changedFiles: string[]
+  omittedChangedFiles: number
+  summary?: string
+  resultRef?: string
+  verification: { head: string; tree: string; passed: boolean; logRefs: string[] } | null
+}
 export interface WorkerAssignment {
   rootGoal: string
   subtaskId: string
@@ -24,7 +37,7 @@ export interface WorkerAssignment {
   sharedNotes?: string
   baseCommit: string
   planVersion: number
-  dependencies?: { subtaskId: string; commit: string; changedFiles: string[]; summary: string }[]
+  dependencies?: WorkerDependency[]
 }
 export interface WorkerReport {
   status: 'done' | 'needs_input' | 'blocked'
@@ -68,28 +81,11 @@ export function parseWorkerReport(text: string): WorkerReport {
   const summary = bounded([...record.summary].length > 0 ? record.summary : '', SUMMARY_LIMIT)
   return { status, summary, uncertainties, sources, valid: true, truncated: truncated || summary.length < [...record.summary].length }
 }
-export function workerGuidance(assignment: WorkerAssignment) {
-  const writeSet = assignment.writeSet.map(item => `- ${item}`).join('\n')
-  const hints = assignment.readHints.length ? `\nSuggested reads:\n${assignment.readHints.map(item => `- ${item}`).join('\n')}` : ''
-  const notes = assignment.sharedNotes?.trim() ? `\nShared notes from the plan:\n${assignment.sharedNotes.trim()}\n` : ''
-  const dependencies = assignment.dependencies?.length
-    ? `\nAlready integrated dependencies:\n${assignment.dependencies.map(item => `- ${item.subtaskId} @ ${item.commit}: ${item.summary} (${item.changedFiles.join(', ')})`).join('\n')}\n`
-    : ''
-  const acceptance = assignment.acceptance.commands.map(item => `- ${item}`).join('\n')
-  return `You are a worker in a host-driven multi-agent orchestration. The host created this git worktree and will commit and integrate your changes. The root goal is:
-${assignment.rootGoal}
-
-Your subtask ${assignment.subtaskId} — ${assignment.title}:
-${assignment.objective}
-
-Write set (only these paths may change; the host checks this afterwards):
-${writeSet}${hints}${notes}${dependencies}
-Acceptance commands (run them if useful; the host re-runs them on the integrated branch):
-${acceptance}
-
-Rules:
+export function workerGuidance() {
+  return `You are a worker in a host-driven multi-agent orchestration. The host created this git worktree and will commit and integrate your changes.
 - Do not run git commit, git checkout, git branch, or git worktree. The host owns them.
 - Do not modify anything outside the write set. Work only inside this worktree.
+- Read upstream files at your assigned base commit. Worker summaries are advisory. Null verification means host checks are pending for that integration head.
 - End your final message with exactly one JSON code block:
 \`\`\`json
 {"status":"done","summary":"what you changed","uncertainties":[],"sources":[{"path":"relative/path"}]}
@@ -97,7 +93,17 @@ Rules:
   Use "needs_input" or "blocked" if you cannot complete the task; the host will not integrate in that case.`
 }
 export function renderAssignment(assignment: WorkerAssignment) {
-  return `Goal: ${assignment.rootGoal}\n\nSubtask ${assignment.subtaskId}: ${assignment.title}\n\n${assignment.objective}\n\nWrite set: ${assignment.writeSet.join(', ')}\n\nAcceptance commands:\n${assignment.acceptance.commands.map(item => `- ${item}`).join('\n')}${assignment.sharedNotes ? `\n\nShared notes:\n${assignment.sharedNotes}` : ''}`
+  const sections = [
+    `Goal: ${assignment.rootGoal}`,
+    `Subtask ${assignment.subtaskId}: ${assignment.title}\n\n${assignment.objective}`,
+    `Base commit: ${assignment.baseCommit}`,
+    `Write set: ${assignment.writeSet.join(', ')}`,
+    `Acceptance commands:\n${assignment.acceptance.commands.map(item => `- ${item}`).join('\n')}`,
+  ]
+  if (assignment.readHints.length) sections.push(`Suggested reads:\n${assignment.readHints.map(item => `- ${item}`).join('\n')}`)
+  if (assignment.sharedNotes) sections.push(`Shared notes:\n${assignment.sharedNotes}`)
+  if (assignment.dependencies?.length) sections.push(`Already integrated dependencies:\n${JSON.stringify(assignment.dependencies, null, 2)}`)
+  return sections.join('\n\n')
 }
 export interface WorkerInput {
   assignment: WorkerAssignment
@@ -121,7 +127,7 @@ export async function runWorker(input: WorkerInput): Promise<WorkerOutcome> {
   const harness = await createHarness({
     workspace: input.worktree, profile: 'coding', adapter: input.adapter, parentTaskGroup: input.rootGroup,
     agentRole: 'coordinator', delegation: { mode: 'off' }, autoApprove: false,
-    contextLayout: 'frozen', runtimeClockMode: 'frozen', hostGuidance: workerGuidance(input.assignment),
+    contextLayout: 'frozen', runtimeClockMode: 'frozen', hostGuidance: workerGuidance(),
     ...(input.commandRunner ? { commandRunner: input.commandRunner } : {}),
   })
   let store: JsonlStore | undefined

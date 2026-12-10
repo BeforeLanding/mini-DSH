@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：跨波次交接（2026-12-10）
+
+下游派工前验证整合周期的 head/tree、祖先关系及每条应用记录。旧重放日志通过真实首父链解析 SHA，无法确认的交接暂停于 `needs_human`。任务消息集中渲染版本、依赖、读提示和命令，系统提示提供规则。离线验收见 `test/orchestration-e2e.test.ts` 与 `test/orchestration-worker.test.ts`。Git Bash 环境的 `pnpm check`、`pnpm lint` 和 `pnpm test` 通过，694 项通过、30 项按平台条件跳过。真实模型请求 0。
+
 ## 协作加固：Worker 报告有效性（2026-12-10）
 
 `attempt/finished.reportValid` 由宿主落盘，inspect 从折叠态显示 `valid`、`invalid` 或 `unknown`。`test/orchestration-recovery.test.ts` 验证有效空摘要、无效模型报告及恢复采纳。Git Bash 环境的 `pnpm check`、`pnpm lint`、`pnpm test` 通过，692 项通过，30 项按平台条件跳过。真实模型请求 0。

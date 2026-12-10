@@ -46,6 +46,14 @@ export async function readCommit(repository: string, revision: string, options?:
   }
   return { commit, tree, parents: parents ? parents.split(' ') : [], message }
 }
+export async function isAncestor(repository: string, ancestor: string, head: string, options?: GitRunOptions) {
+  if (ancestor === head) return true
+  const args = ['--no-replace-objects', 'merge-base', '--is-ancestor', ancestor, head]
+  const result = await runGit(repository, args, options)
+  if (result.status === 'exited' && result.exitCode === 0) return true
+  if (result.status === 'exited' && result.exitCode === 1) return false
+  throw new GitCommandError(args, result)
+}
 export async function statusPorcelain(repository: string) {
   const text = await git(repository, ['status', '--porcelain=v1', '--untracked-files=normal'])
   return text.split(/\r?\n/).filter(line => line.length > 0)

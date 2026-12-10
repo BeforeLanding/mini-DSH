@@ -4,8 +4,9 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { ChatRequest, ChatResponse, ToolCall } from '../src/core/contracts.js'
-import { branchExists, commitAll, findCommitByTrailer, git, headCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
-import { orchestrate } from '../src/orchestration/orchestrator.js'
+import { branchExists, commitAll, findCommitByTrailer, git, headCommit, readCommit, resetHard, stageAll, statusPorcelain } from '../src/orchestration/git.js'
+import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
+import { crashAt } from '../src/orchestration/faults.js'
 import { formatOrchestration, loadOrchestration } from '../src/orchestration/inspect.js'
 import { integrationBranchName } from '../src/orchestration/worktrees.js'
 import type { HumanRequestData, PlanInput } from '../src/orchestration/contracts.js'
@@ -162,8 +163,18 @@ function compositeAdapter(coincide = true) {
 
 test('two workers run in the same wave and a dependent third runs after integration', async t => {
   const { repo, baseCommit, baseDirectory } = await compositeRepository(t)
+  const worker = compositeAdapter()
+  let assignment = ''
+  const adapter = {
+    ...worker,
+    chat(request: ChatRequest) {
+      const message = request.messages?.find(item => item.role === 'user' && typeof item.content === 'string' && item.content.includes('Subtask st-3'))
+      if (message) assignment = message.content as string
+      return worker.chat(request)
+    },
+  }
   const result = await orchestrate({
-    repository: repo, goal: 'create three files', plan: compositePlan, baseDirectory, adapter: compositeAdapter(), model: 'scripted/test',
+    repository: repo, goal: 'create three files', plan: compositePlan, baseDirectory, adapter, model: 'scripted/test',
     maxWorkers: 2, approval: { writes: 'auto', bash: 'ask', approve: async () => true },
   })
   assert.equal(result.status, 'completed', result.error)
@@ -181,6 +192,13 @@ test('two workers run in the same wave and a dependent third runs after integrat
   assert.ok(Date.parse(started(second!.attemptId)) < Date.parse(finished(first!.attemptId)))
   const indexAttempt = report.state.attemptOrder.map(id => report.state.attempts[id]!).find(attempt => attempt.subtaskId === 'st-3')!
   assert.equal(indexAttempt.wave, 1)
+  const firstWave = report.state.integrations[0]!
+  assert.equal(indexAttempt.baseCommit, firstWave.head)
+  for (const applied of firstWave.applied) {
+    assert.notEqual(applied.commit, applied.sourceCommit)
+    assert.ok(assignment.includes(`"appliedCommit": "${applied.commit}"`))
+    assert.ok(assignment.includes(`"sourceCommit": "${applied.sourceCommit}"`))
+  }
   assert.equal(await fs.readFile(path.join(indexAttempt.worktree!, 'src', 'a.txt'), 'utf8'), 'a\n')
   assert.equal(report.state.verifications.length, 1)
   assert.equal(report.state.verifications[0]?.exitCode, 0)
@@ -190,6 +208,72 @@ test('two workers run in the same wave and a dependent third runs after integrat
   assert.match(formatted, /approvals: total=/)
   assert.equal(await headCommit(repo), baseCommit)
   assert.deepEqual(await statusPorcelain(repo), [])
+})
+
+test('resume finds legacy replayed SHAs on the actual chain and withholds unconfirmed summaries', async t => {
+  const { repo, baseDirectory } = await compositeRepository(t)
+  const model = compositeAdapter(false)
+  const crashed = await orchestrate({
+    repository: repo, goal: 'create three files', baseDirectory, plan: compositePlan, adapter: model,
+    faults: crashAt('after-integration-finished'),
+  })
+  const original = await loadOrchestration(crashed.directory)
+  const integration = original.state.integration!
+  assert.equal(integration.status, 'finished')
+  assert.equal(original.state.attemptOrder.length, 2)
+  const replacements: string[] = []
+  let parent = integration.baseCommit
+  for (const applied of integration.applied) {
+    const commit = await readCommit(repo, applied.commit)
+    parent = (await git(repo, ['-c', 'user.name=replay', '-c', 'user.email=replay@example.com',
+      'commit-tree', commit.tree, '-p', parent, '-m', commit.message])).trim()
+    assert.notEqual(parent, applied.commit)
+    replacements.push(parent)
+  }
+  await resetHard(path.join(crashed.directory, 'worktrees', 'integration'), parent)
+  const legacy = original.events.map(event => {
+    if (event.type === 'integration/finished') return { ...event, data: { ...event.data, head: parent } }
+    if (event.type === 'attempt/finished') return { ...event, data: { ...event.data, reportValid: undefined } }
+    return event
+  })
+  await fs.writeFile(original.logPath, `${legacy.map(event => JSON.stringify(event)).join('\n')}\n`)
+
+  let assignment = ''
+  const adapter = { ...model, chat(request: ChatRequest) {
+    const message = request.messages?.find(item => item.role === 'user')
+    if (typeof message?.content === 'string') assignment = message.content
+    return model.chat(request)
+  } }
+  const resumed = await resumeOrchestrate({ rootId: crashed.rootId, baseDirectory, adapter })
+  assert.equal(resumed.status, 'completed', resumed.error)
+  assert.ok(assignment.includes(`Base commit: ${parent}`))
+  for (const commit of replacements) assert.ok(assignment.includes(`"appliedCommit": "${commit}"`))
+  assert.equal(assignment.split('"replayed": true').length, 3)
+  assert.equal(assignment.includes('"summary":'), false)
+})
+
+test('resume blocks downstream dispatch when the finished integration tree disagrees with Git', async t => {
+  const { repo, baseDirectory } = await compositeRepository(t)
+  const adapter = compositeAdapter(false)
+  const crashed = await orchestrate({
+    repository: repo, goal: 'create three files', baseDirectory, plan: compositePlan, adapter,
+    faults: crashAt('after-integration-finished'),
+  })
+  const original = await loadOrchestration(crashed.directory)
+  const altered = original.events.map(event => event.type === 'integration/finished'
+    ? { ...event, data: { ...event.data, tree: 'f'.repeat(40) } } : event)
+  await fs.writeFile(original.logPath, `${altered.map(event => JSON.stringify(event)).join('\n')}\n`)
+  let calls = 0
+  const resumed = await resumeOrchestrate({ rootId: crashed.rootId, baseDirectory, adapter: { ...adapter, chat(request) {
+    calls++
+    return adapter.chat(request)
+  } } })
+  assert.equal(resumed.status, 'needs_human', resumed.error)
+  assert.match(resumed.error!, /cannot hand off dependencies for st-3.*tree does not match/)
+  assert.equal(calls, 0)
+  const { state } = await loadOrchestration(resumed.directory)
+  assert.deepEqual(state.attemptOrder, original.state.attemptOrder)
+  assert.equal(state.finished, undefined)
 })
 
 test('single mode executes the same plan one worker at a time', async t => {

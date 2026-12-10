@@ -14,11 +14,11 @@ import { assertRootId, newRootId, OrchestrationStore, orchestrationDirectory, wr
 import { OrchestrationGroupJournal } from './group-journal.js'
 import { foldOrchestration, orchestrationTotals } from './state.js'
 import type { AttemptState, OrchestrationState } from './state.js'
-import { headCommit, repositoryRoot } from './git.js'
+import { headCommit, isAncestor, repositoryRoot } from './git.js'
 import { attemptBranch, integrationBranchName, WorktreeManager } from './worktrees.js'
 import { runWorker } from './worker.js'
-import type { WorkerAssignment, WorkerOutcome } from './worker.js'
-import { applyAttempt, collectAndCommit, finishIntegration, IntegrationHistoryError, openIntegration } from './integrator.js'
+import type { WorkerAssignment, WorkerDependency, WorkerOutcome } from './worker.js'
+import { applyAttempt, collectAndCommit, finishIntegration, IntegrationHistoryError, openIntegration, resolveFinishedIntegration } from './integrator.js'
 import { verifyIntegration } from './verifier.js'
 import { runPlanner } from './planner.js'
 import { ApprovalBroker } from './approval-broker.js'
@@ -180,16 +180,42 @@ function epochFor(state: OrchestrationState, subtaskId: string) {
 function dependenciesIntegrated(subtask: SubtaskSpec, integrated: ReadonlySet<string>) {
   return (subtask.dependsOn ?? []).every(id => integrated.has(id))
 }
-function taskDependencies(state: OrchestrationState, subtask: SubtaskSpec) {
-  return (subtask.dependsOn ?? []).flatMap(subtaskId => {
-    const attemptId = [...state.attemptOrder].reverse().find(id => {
-      const attempt = state.attempts[id]!
-      return attempt.subtaskId === subtaskId && attempt.outcome === 'succeeded' && attempt.commit !== undefined
-    })
-    if (!attemptId) return []
-    const attempt = state.attempts[attemptId]!
-    return [{ subtaskId, commit: attempt.commit!, changedFiles: [...attempt.changedFiles], summary: attempt.summary ?? '' }]
-  })
+async function taskDependencies(state: OrchestrationState, subtask: SubtaskSpec, baseCommit: string, signal: AbortSignal) {
+  const dependencies: WorkerDependency[] = []
+  const pending = new Set(subtask.dependsOn)
+  for (const integration of [...state.integrations].reverse()) {
+    if (!pending.size) break
+    const applied = integration.applied.filter(item => pending.has(state.attempts[item.attemptId]!.subtaskId))
+    if (!applied.length || integration.status !== 'finished' || !integration.head) continue
+    try {
+      if (!await isAncestor(state.repository, integration.head, baseCommit, { signal })) continue
+      const commits = await resolveFinishedIntegration(state.repository, state, integration, { signal })
+      const verification = state.verifications.filter(item => item.head === integration.head && item.tree === integration.tree)
+      for (const item of applied) {
+        const attempt = state.attempts[item.attemptId]!
+        const appliedCommit = commits.get(item.attemptId)!
+        dependencies.push({
+          subtaskId: attempt.subtaskId, attemptId: attempt.attemptId, integrationId: integration.integrationId,
+          sourceCommit: item.sourceCommit, appliedCommit, replayed: appliedCommit !== item.commit,
+          changedFiles: attempt.changedFiles.slice(0, 32), omittedChangedFiles: Math.max(0, attempt.changedFiles.length - 32),
+          ...(attempt.reportValid === true && attempt.summary ? { summary: attempt.summary } : {}),
+          ...(attempt.resultRef ? { resultRef: attempt.resultRef } : {}),
+          verification: verification.length ? {
+            head: integration.head, tree: integration.tree!, passed: verification.every(item => item.exitCode === 0),
+            logRefs: verification.flatMap(item => item.logRef ? [item.logRef] : []).slice(0, 8),
+          } : null,
+        })
+        pending.delete(attempt.subtaskId)
+      }
+    } catch (error) {
+      signal.throwIfAborted()
+      throw new IntegrationHistoryError(`cannot hand off dependencies for ${subtask.id} from ${integration.integrationId}: ${formatError(error)}`, { cause: error })
+    }
+  }
+  if (pending.size) {
+    throw new IntegrationHistoryError(`cannot hand off ${[...pending].join(', ')} to ${subtask.id}: no verified integration on base ${baseCommit}`)
+  }
+  return dependencies
 }
 function formatError(error: unknown) { return bounded(error instanceof Error ? error.message : String(error), 1024) }
 // 冲突处置选项：已用 attempt 数达到上限时不再提供串行重跑。
@@ -322,6 +348,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
     const branch = attemptBranch(ctx.rootId, input.subtask.id, epoch)
     const worktree = manager.layout.attempt(attemptId)
     const sessionDirectory = path.join(manager.layout.root, 'sessions', attemptId)
+    const dependencies = await taskDependencies(input.state, input.subtask, baseCommit, ctx.signal)
     if (!planned) {
       await store.append('attempt/planned', { attemptId, subtaskId: input.subtask.id, epoch, wave: input.wave, baseCommit, budget })
       await ctx.faults.checkpoint('after-attempt-planned')
@@ -343,7 +370,6 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
       } else {
         await manager.createAttempt({ attemptId, subtaskId: input.subtask.id, epoch, baseCommit })
         await manager.prepare(worktree)
-        const dependencies = taskDependencies(input.state, input.subtask)
         const assignment: WorkerAssignment = {
           rootGoal: ctx.goal, subtaskId: input.subtask.id, title: input.subtask.title, objective: input.subtask.objective,
           writeSet: input.subtask.writeSet, readHints: input.subtask.readHints ?? [], acceptance: input.subtask.acceptance,
@@ -379,7 +405,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
         summary = outcome.report.summary ? bounded(outcome.report.summary, 1024) : undefined
         if (classification === 'needs_input') detail = bounded(outcome.report.summary || 'worker requested input', 1024)
         const artifact = await writeArtifact(path.join(store.directory, 'artifacts'), {
-          assignment: { subtaskId: input.subtask.id, title: input.subtask.title, objective: input.subtask.objective, writeSet: input.subtask.writeSet },
+          assignment: { subtaskId: input.subtask.id, title: input.subtask.title, objective: input.subtask.objective, writeSet: input.subtask.writeSet, baseCommit, dependencies },
           run: { status: runStatus, stopReason }, report: outcome.report, usage: outcome.usage,
           final: bounded(outcome.finalContent, 16 * 1024), ...(outcome.error ? { error: outcome.error } : {}), code,
         }).catch(() => undefined)
@@ -526,6 +552,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
     }
     if (stop.running || needsHuman) break
     const finished = await finishIntegration({ store, integrationId: opened.integrationId, path: opened.path })
+    await ctx.faults.checkpoint('after-integration-finished')
     currentHead = finished.head
     integrationBranch = integrationBranchName(ctx.rootId)
     progress(`integration wave ${waveIndex + 1} ${finished.head}`)
@@ -696,7 +723,7 @@ export async function orchestrate(options: OrchestrateOptions): Promise<Orchestr
       progress(error.message)
     } else {
       failureDetail = formatError(error)
-      finalStatus = 'failed'
+      finalStatus = error instanceof IntegrationHistoryError ? 'needs_human' : 'failed'
     }
   } finally {
     stop?.close()

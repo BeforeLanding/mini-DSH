@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseWorkerReport, workerGuidance } from '../src/orchestration/worker.js'
+import { parseWorkerReport, renderAssignment, workerGuidance } from '../src/orchestration/worker.js'
 import { findScopeViolations, writeSetCovers } from '../src/orchestration/integrator.js'
 import { conflictOptions, resolveRootBudget } from '../src/orchestration/orchestrator.js'
 
@@ -26,13 +26,16 @@ test('write-set coverage accepts exact files and directory prefixes only', () =>
   assert.equal(writeSetCovers('./src/a.ts', ['src/a.ts']), true)
 })
 
-test('worker guidance states the write set, acceptance and report contract', () => {
-  const guidance = workerGuidance({
+test('worker guidance stays static and the assignment includes write scope, checks and read hints once', () => {
+  const guidance = workerGuidance()
+  const task = renderAssignment({
     rootGoal: 'goal', subtaskId: 'st-1', title: 'title', objective: 'objective', writeSet: ['src/a.ts'],
     readHints: ['docs/spec.md'], acceptance: { commands: ['node check.mjs'] }, baseCommit: 'a'.repeat(40), planVersion: 1,
   })
-  assert.match(guidance, /src\/a\.ts/)
-  assert.match(guidance, /node check\.mjs/)
+  for (const field of ['src/a.ts', 'node check.mjs', 'docs/spec.md', 'objective']) {
+    assert.equal(guidance.includes(field), false)
+    assert.equal(task.split(field).length, 2)
+  }
   assert.match(guidance, /Do not run git commit/)
   assert.match(guidance, /"status":"done"/)
 })

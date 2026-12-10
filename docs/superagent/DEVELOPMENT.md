@@ -754,6 +754,10 @@ export class ApprovalBroker {
 
 ### 6.2 上下文选择
 
+跨波次派工由宿主根据已结束的整合周期构造依赖信息。每条依赖记录 `subtaskId`、生产者 `attemptId`、`sourceCommit`、实际 `appliedCommit`、`integrationId` 和读取路径，消费者以自身 `baseCommit` 读取文件。派工之前核验周期的 `head/tree`、首父链与逐条应用记录，以及周期 head 对消费者基线的祖先关系。旧重放记录可从已结束周期的首父链逐条核验并标注实际 SHA。证据校验失败时，保留日志并暂停受影响派工。
+
+派工只引用对应整合 head/tree 的验收记录。有效报告的摘要随交接传递，宿主验证其版本来源，具体陈述由下游自行核对。写入范围、`readHints`、验收命令、共享说明和依赖信息都在 worker 任务消息渲染，系统提示提供静态规则。
+
 worker 的初始输入（`task.assign` 渲染）只包含：根目标原文（≤ 4 KiB）、本子任务规格、`sharedNotes`、依赖子任务的 commit、changedFiles 与摘要（每项 ≤ 1 KiB）。项目规则由 worktree 内的 `AGENTS.md` 经现有 `project-context` 插件加载。
 
 不广播：其他 worker 的历史、planner 的历史、其他子任务的未整合改动。需要更多信息时，worker 自己用读工具读取其 worktree（依赖子任务的改动已在其基线中）。
