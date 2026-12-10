@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：冲突重跑（2026-12-10）
+
+恢复兑现已落盘的 `rerun-serially` 决策，并从整合候选中排除被拒的旧 attempt。即时与恢复派工携带冲突路径、原提交、审批请求和经核验的候选提交。`test/orchestration-e2e.test.ts` 在落盘决策、登记新 attempt 和写入新结果后依次注入崩溃，核验无 `--retry` 的恢复只生成并执行一个重跑 attempt，最终仅整合重跑结果。另测即时重跑与显式 `--skip`。Git Bash 环境的 `pnpm check`、`pnpm lint` 和 `pnpm test` 通过，696 项通过、30 项按平台条件跳过。文档检查 9 项通过，`node dist/scripts/eval-orchestrate.js --validate-only` 通过，真实模型请求 0。
+
 ## 协作加固：跨波次交接（2026-12-10）
 
 下游派工前验证整合周期的 head/tree、祖先关系及每条应用记录。旧重放日志通过真实首父链解析 SHA，无法确认的交接暂停于 `needs_human`。任务消息集中渲染版本、依赖、读提示和命令，系统提示提供规则。离线验收见 `test/orchestration-e2e.test.ts` 与 `test/orchestration-worker.test.ts`。Git Bash 环境的 `pnpm check`、`pnpm lint` 和 `pnpm test` 通过，694 项通过、30 项按平台条件跳过。真实模型请求 0。

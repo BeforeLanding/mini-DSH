@@ -6,6 +6,8 @@
 
 恢复直接复用日志记录的提交对象。每个对象的唯一父提交、宿主 trailer 和 cherry-pick 来源通过校验后再操作整合 worktree，避开提交时间变化造成的 SHA 漂移。异常链返回 `needs_human`，保留未关闭周期供排查。契约见 [DEVELOPMENT §8.4](DEVELOPMENT.md#84-崩溃窗口)。
 
+跨波次交接沿已结束周期的实际首父链定位应用提交。已批准的冲突重跑由冲突事件和 `human/resolved` 重建，按 epoch 判断是否需要补派。冲突在折叠时记下当时已应用的数量，用于恢复当时的候选集合。契约见 [DEVELOPMENT §6.2](DEVELOPMENT.md#62-上下文选择) 与 [§8.4](DEVELOPMENT.md#84-崩溃窗口)。
+
 ## ET-2 必要规格条款登记（2026-11-11）
 
 - **决定：** 每个编排夹具登记 `requiredClauses`（`id`、`text`、对应隐藏验收断言）。`checkClauseVisibility` 对 `assembleRunMatrix` 装配出的每个 RunSpec 检查：条款 `text` 逐字出现在该臂可见材料中（S/D 为 `goal`；R/R-serial 为 `goal` 加计划 objective），且出现在 `goal` 中。它接在 `validateRunMatrix` 里，因此 `--validate-only`、`--plan-only` 与测试都会执行。

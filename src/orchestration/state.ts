@@ -56,7 +56,7 @@ export interface IntegrationState {
   head?: string
   tree?: string
   applied: IntegrationApplied[]
-  conflicts: { attemptId: string; files: string[] }[]
+  conflicts: { attemptId: string; files: string[]; appliedBefore: number }[]
 }
 
 export interface VerificationState { head: string; tree: string; command: string; exitCode: number | null; logRef?: string }
@@ -256,7 +256,9 @@ function foldEvent(state: OrchestrationState, event: OrchestrationEventUnion) {
       const integration = requireOpenIntegration(state, event.data.integrationId)
       requireAttempt(state, event.data.attemptId)
       if (integration.conflicts.some(item => item.attemptId === event.data.attemptId)) throw new Error('duplicate integration conflict')
-      integration.conflicts.push({ attemptId: event.data.attemptId, files: [...event.data.files] })
+      integration.conflicts.push({
+        attemptId: event.data.attemptId, files: [...event.data.files], appliedBefore: integration.applied.length,
+      })
       // 冲突后整合仍可继续：人工选择 skip-subtask 后其余 attempt 继续应用，最后由 integration/finished 关闭。
       state.status = 'needs_human'
       return

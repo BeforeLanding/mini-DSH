@@ -141,6 +141,17 @@ async function adoptAttempt(input: {
 }
 
 export interface ReconcileResult { retry: Set<string>; pending: HumanRequestData[] }
+export function resolvedConflicts(state: OrchestrationState) {
+  const resolutions = new Map(Object.values(state.human).flatMap(({ request, response }) =>
+    request.kind === 'conflict' && request.attemptId && response ? [[request.attemptId, response] as const] : [],
+  ))
+  return state.integrations.flatMap(integration => integration.conflicts.flatMap(conflict => {
+    const response = resolutions.get(conflict.attemptId)
+    if (!response) return []
+    return [{ integration, conflict, response, attempt: state.attempts[conflict.attemptId]! }]
+  }))
+}
+
 // 对账 §8.4 的崩溃窗口：已完成的 run 采用结果，未完成的标记 interrupted；
 // 有未知副作用的 attempt 生成人工请求，没有未知副作用的允许自动重试一次（受 attempt 上限约束）。
 export async function reconcileAttempts(input: {
@@ -151,6 +162,7 @@ export async function reconcileAttempts(input: {
   plan: PlanInput
   state: OrchestrationState
   retry: Set<string>
+  skip: ReadonlySet<string>
   signal?: AbortSignal
 }): Promise<ReconcileResult> {
   const retry = new Set(input.retry)
@@ -216,6 +228,13 @@ export async function reconcileAttempts(input: {
     })
     await load()
     await decideInterrupted(attempt, unknownSideEffects)
+  }
+  // 已决策的冲突 attempt 已结束，需单独兑现“重跑”决定，且只补派尚未登记的新 epoch。
+  const integrated = new Set(state.integrations.flatMap(integration => integration.applied.map(item => state.attempts[item.attemptId]!.subtaskId)))
+  for (const { attempt, response } of resolvedConflicts(state)) {
+    if (response.choice !== 'rerun-serially' || input.skip.has(attempt.subtaskId) || integrated.has(attempt.subtaskId)) continue
+    if (attempt.epoch >= state.config.maxAttemptsPerSubtask || attemptsFor(attempt.subtaskId).some(item => item.epoch > attempt.epoch)) continue
+    retry.add(attempt.subtaskId)
   }
   return { retry, pending }
 }

@@ -393,8 +393,15 @@ test('without a decision the root stops at needs_human with the request pending'
 test('rerun-serially creates a new attempt on the integration head', async t => {
   const { repo, baseDirectory } = await conflictRepository(t)
   const decisions: HumanRequestData[] = []
+  const model = conflictAdapter()
+  let rerunAssignment = ''
+  const adapter = { ...model, chat(request: ChatRequest) {
+    const message = request.messages?.find(item => item.role === 'user' && typeof item.content === 'string' && item.content.includes('Conflict rerun:'))
+    if (typeof message?.content === 'string') rerunAssignment = message.content
+    return model.chat(request)
+  } }
   const result = await orchestrate({
-    repository: repo, goal: 'create both paths', plan: conflictPlan, baseDirectory, adapter: conflictAdapter(), model: 'scripted/test',
+    repository: repo, goal: 'create both paths', plan: conflictPlan, baseDirectory, adapter, model: 'scripted/test',
     maxWorkers: 2, decide: conflictOptionsFor('rerun-serially', decisions), approval: { writes: 'auto', bash: 'ask', approve: async () => true },
   })
   assert.equal(result.status, 'partial', result.error)
@@ -405,8 +412,84 @@ test('rerun-serially creates a new attempt on the integration head', async t => 
   assert.deepEqual(attempts.map(attempt => attempt.epoch), [1, 2])
   assert.equal(attempts[1]?.outcome, 'no_changes')
   assert.equal(attempts[1]?.baseCommit, report.state.integrations[0]?.head)
+  assert.ok(rerunAssignment.includes(`"rejectedAttemptId": "${attempts[0]!.attemptId}"`))
+  assert.ok(rerunAssignment.includes(`"appliedCommit": "${report.state.integrations[0]!.applied[0]!.commit}"`))
   assert.equal(report.state.integrations[0]?.status, 'finished')
   assert.equal(report.state.verifications[0]?.exitCode, 0)
+})
+
+test('plain resume fulfills the persisted conflict decision once across repeated crashes', async t => {
+  const { repo, baseDirectory } = await conflictRepository(t)
+  const selected = structuredClone(conflictPlan)
+  selected.subtasks[1]!.writeSet.push('fallback.txt')
+  const model = conflictAdapter()
+  const reruns: string[] = []
+  const adapter = { ...model, chat(request: ChatRequest): Promise<ChatResponse> {
+    const message = request.messages?.find(item => item.role === 'user')
+    const text = typeof message?.content === 'string' ? message.content : ''
+    if (!text.includes('Conflict rerun:')) return model.chat(request)
+    if (request.messages?.some(item => item.role === 'tool')) {
+      return Promise.resolve({ usage, content: reportFor('fallback.txt'), complete: true, finishReason: 'stop' })
+    }
+    reruns.push(text)
+    return Promise.resolve({ usage, toolCalls: [write('fallback.txt', 'resolved\n')], complete: true })
+  } }
+  const crashed = await orchestrate({
+    repository: repo, goal: 'create both paths, with a fallback if they conflict', plan: selected, baseDirectory, adapter,
+    decide: async () => 'rerun-serially', faults: crashAt('after-conflict-rerun-decision'),
+  })
+  assert.match(crashed.error!, /after-conflict-rerun-decision/)
+  const before = await loadOrchestration(crashed.directory)
+  assert.equal(before.state.attemptOrder.length, 2)
+  const decision = Object.values(before.state.human)[0]!
+  assert.equal(decision.response?.choice, 'rerun-serially')
+  const [upstream] = before.state.integration!.applied
+  assert.ok(upstream)
+  const args = parseOrchestrateArgs(['resume', crashed.rootId])
+  assert.equal(args.kind, 'resume')
+  assert.deepEqual(args.retry, [])
+  const resume = { rootId: args.rootId, retry: args.retry, skip: args.skip, baseDirectory, adapter }
+
+  const planned = await resumeOrchestrate({ ...resume, faults: crashAt('after-attempt-planned') })
+  assert.match(planned.error!, /after-attempt-planned/)
+  const planState = (await loadOrchestration(crashed.directory)).state
+  const rerunId = planState.attemptOrder.at(-1)!
+  assert.equal(planState.attemptOrder.length, 3)
+  assert.equal(planState.attempts[rerunId]?.status, 'planned')
+  assert.equal(reruns.length, 0)
+
+  const finished = await resumeOrchestrate({ ...resume, faults: crashAt('after-attempt-finished') })
+  assert.match(finished.error!, /after-attempt-finished/)
+  assert.equal((await loadOrchestration(crashed.directory)).state.attempts[rerunId]?.outcome, 'succeeded')
+  assert.equal(reruns.length, 1)
+  assert.ok(reruns[0]!.includes(`Base commit: ${upstream.commit}`))
+  assert.ok(reruns[0]!.includes(`"requestId": "${decision.request.requestId}"`))
+  assert.ok(reruns[0]!.includes(`"appliedCommit": "${upstream.commit}"`))
+
+  const resumed = await resumeOrchestrate(resume)
+  assert.equal(resumed.status, 'completed', resumed.error)
+  assert.equal((await resumeOrchestrate(resume)).status, 'completed')
+  const after = await loadOrchestration(resumed.directory)
+  assert.equal(after.state.attemptOrder.length, 3)
+  assert.equal(reruns.length, 1)
+  assert.equal(after.events.filter(event => event.type === 'human/resolved').length, 1)
+  assert.deepEqual(after.state.integrations.flatMap(item => item.applied.map(applied => applied.attemptId)), [upstream.attemptId, rerunId])
+  assert.equal(await fs.readFile(path.join(resumed.directory, 'worktrees', 'integration', 'fallback.txt'), 'utf8'), 'resolved\n')
+})
+
+test('explicit resume skip suppresses an approved but unplanned conflict rerun', async t => {
+  const { repo, baseDirectory } = await conflictRepository(t)
+  const adapter = conflictAdapter()
+  const crashed = await orchestrate({
+    repository: repo, goal: 'create both paths', plan: conflictPlan, baseDirectory, adapter,
+    decide: async () => 'rerun-serially', faults: crashAt('after-conflict-rerun-decision'),
+  })
+  const resumed = await resumeOrchestrate({ rootId: crashed.rootId, baseDirectory, adapter, skip: ['st-2'] })
+  assert.equal(resumed.status, 'partial', resumed.error)
+  const { state } = await loadOrchestration(resumed.directory)
+  assert.equal(state.attemptOrder.length, 2)
+  assert.equal(state.integrations.flatMap(item => item.applied).length, 1)
+  assert.equal(Object.keys(state.human).length, 1)
 })
 
 test('the read-only planner can replace a plan file and its session stays inspectable', async t => {

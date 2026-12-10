@@ -1,8 +1,10 @@
 # 开发进度
 
-更新：2026-11-23。本页只维护当前 main 的状态、实际阻塞与下一步；历史实验与分支决定按原日期归档，不再作为当前开发清单。
+更新：2026-12-10。本页维护当前 main 的状态、实际阻塞与下一步。历史实验与分支决定按原日期归档。
 
 ## 当前状态
+
+- **协作加固步骤 1 已完成离线验收。** 已记账整合 SHA 在恢复中保持，下游派工绑定实际整合提交，已批准的冲突重跑可由普通 `resume` 补派一次。契约见 [DEVELOPMENT](docs/superagent/DEVELOPMENT.md)，验收见 [CHANGES](docs/superagent/CHANGES.md)。
 
 - **交付范围：单 Agent、本地工作区。** TypeScript / Cordis CLI 保留文件与 Bash 工具、项目规则、版本化检查证据、上下文投影/压缩/回读、预算、JSONL 持久化与恢复、只读日志检查、显式配置 MCP。
 - **多 Agent 编排 M1–M4 已合入 main（2026-11-08，PR #27–#30），随 v0.3.0 发布。** 组合夹具、单/并行离线演示、四臂离线装配与 `--validate-only` 零付费校验已完成；真实模型四臂第一批已执行（[结果页](docs/superagent/RESULTS-20261108.md)）：第一批（2026-11-08，16 runs，峰值价上界 $0.37）已执行，但因夹具规格不对称、提示缓存配置不同且 D 臂未委派，不能说明编排优于单 Agent。验证命令与边界见 [CHANGES.md](docs/superagent/CHANGES.md)。
@@ -11,14 +13,14 @@
 - **SWE 长单任务组件已并入 main，默认关闭（2026-11-01）。** 观测遮蔽、预算提示、收尾检查与复核、紧凑命令结果、宿主提示从 SWE 分支移植；`CLI_BUDGET` 与默认能力清单不变，CLI 用户可经 `MINI_DSH_BUDGET` 打开前三项。SWE 运行器与原始证据仍在分支。
 - **组件开发评测已收口。** 三组件离线对照与实际开发消融均有记录；真实归因均为 `inconclusive`，摘要后裁剪继续默认关闭。历史样本不支撑泛化或效率收益主张，见 [开发批结果](docs/context-budget/COMPONENT-LOO-PAID-RESULT.md)。
 - **main 功能撤回验收已通过（v0.2.0 时点；M0 之后 `src/` 已新增只读委派，下列比对不再适用）。** `src/` 与 PR #7 第一父提交 `a5d9191` 一致；构建和 202 文件语法检查、232 文件 lint 通过；正常用户环境完整回归 546 项：516 pass、0 fail、30 平台条件 skipped。公开样例复算、编程夹具及组件基准通过。命令与边界见 [PORT-1 证据](docs/context-budget/CHANGES.md#port-1-main-撤回记忆与只读协作2026-10-30)。
-- **当前代码 CI 全绿。** [CI 43438729288](https://github.com/BeforeLanding/mini-DSH/actions/runs/43438729288) 对应 PR #40 合并后的 main `20becba`；Ubuntu/Windows × Node 22/24、Linux isolation、Ubuntu package-install 六个必需 job 全部 success，SWE PoC 按配置 skipped，不计为已执行。此后到 `0bff45e` 的提交（PR #41–#44）只改 README 与图片，CI 按 `paths-ignore` 不触发，代码、测试与依赖未变。v0.3.0 之后进入 `src/` 的只有 `f92fa77`（编排根任务校验允许 `fixReserveTokens` 为 0），其余为评测脚本与测试（ET、M4-⑤），由上述 CI 覆盖。
+- **v0.3.1 发布前基线的 CI 证据。** [CI 43438729288](https://github.com/BeforeLanding/mini-DSH/actions/runs/43438729288) 对应 PR #40 合并后的 `20becba`。Ubuntu/Windows × Node 22/24、Linux isolation、Ubuntu package-install 六个必需 job 全部 success，SWE PoC 按配置 skipped。
 - **README 首屏是 34 秒演示短片（2026-11-18）。** 画面由离线演示的真实输出逐帧渲染，使用预设模型响应，不调用付费 API；首帧即项目名封面。视频以 GitHub 附件形式嵌入，文件不进仓库。原先的预算续跑动图已删除，[`scripts/demo-resume.tape`](scripts/demo-resume.tape) 仍可重新生成它。架构图由矢量源 [architecture.svg](docs/images/architecture.svg) 导出。
 - **v0.3.1 已发布（2026-11-23）。** 补丁版本：编排根任务校验允许 `fixReserveTokens` 为 0，与预算解析一致；另含评测可信度工具（`pnpm eval:regrade`、`pnpm eval:report-orchestration`，不进入安装包）。标签 `v0.3.1` 指向版本发布 PR 的合并提交，[GitHub Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.1) 附 tarball 与 `SHA256SUMS`。v0.3.0（2026-11-08，多 Agent 编排 M1–M4 离线部分与可选只读委派）、v0.2.0、v0.1.1、v0.1.0 的 Release 保留。仅通过 GitHub Release 分发，不发布到 npm。
 
 ## 阻塞
 
-- 暂无已确认的单 Agent 功能或交付检查阻塞；当前代码由上述 CI 覆盖。[DELIVERY-20261030](docs/DELIVERY-20261030.md) 是 v0.1.x 时点的单 Agent 验收，不覆盖编排与只读委派；v0.3.x 的发布验收（打包、仓库外安装、完整回归）记在 [superagent/CHANGES](docs/superagent/CHANGES.md) 各版本发布条目。
-- 30 项本地跳过的 Linux 隔离检查已由当前代码提交的 isolation job 核验，仍不计作本地通过。
+- 暂无已确认的单 Agent 功能或交付检查阻塞。[DELIVERY-20261030](docs/DELIVERY-20261030.md) 记录 v0.1.x 的单 Agent 验收，v0.3.x 的打包、仓库外安装和完整回归见 [superagent/CHANGES](docs/superagent/CHANGES.md) 的各版本发布条目。
+- 本次 Windows 离线回归按平台条件跳过 30 项。Linux 隔离的历史 CI 证据对应上述发布前基线。
 - 完整讲解视频尚未录制，不作为源码作品投递前置条件。npm 发布、ECS 部署及新付费评测已决定不做，不作为源码作品投递前置条件。
 
 ## 下一步

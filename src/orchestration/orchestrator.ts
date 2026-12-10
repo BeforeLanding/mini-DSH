@@ -17,15 +17,15 @@ import type { AttemptState, OrchestrationState } from './state.js'
 import { headCommit, isAncestor, repositoryRoot } from './git.js'
 import { attemptBranch, integrationBranchName, WorktreeManager } from './worktrees.js'
 import { runWorker } from './worker.js'
-import type { WorkerAssignment, WorkerDependency, WorkerOutcome } from './worker.js'
-import { applyAttempt, collectAndCommit, finishIntegration, IntegrationHistoryError, openIntegration, resolveFinishedIntegration } from './integrator.js'
+import type { WorkerAssignment, WorkerConflict, WorkerDependency, WorkerOutcome } from './worker.js'
+import { applyAttempt, collectAndCommit, finishIntegration, IntegrationHistoryError, normalizePath, openIntegration, resolveFinishedIntegration } from './integrator.js'
 import { verifyIntegration } from './verifier.js'
 import { runPlanner } from './planner.js'
 import { ApprovalBroker } from './approval-broker.js'
 import { noFaults, SimulatedCrash } from './faults.js'
 import type { FaultInjector } from './faults.js'
 import {
-  blockingUnknownUsage, pendingHumanRequests, reconcileAttempts, recoverOpenIntegration, resolvePendingHumans,
+  blockingUnknownUsage, pendingHumanRequests, reconcileAttempts, recoverOpenIntegration, resolvedConflicts, resolvePendingHumans,
 } from './recovery.js'
 
 export const DEFAULT_ROOT_BUDGET: Readonly<RootBudget> = Object.freeze({
@@ -218,6 +218,42 @@ async function taskDependencies(state: OrchestrationState, subtask: SubtaskSpec,
   return dependencies
 }
 function formatError(error: unknown) { return bounded(error instanceof Error ? error.message : String(error), 1024) }
+function overlapFilePaths(left: string, right: string) {
+  const normalize = (file: string) => process.platform === 'win32' ? normalizePath(file).toLowerCase() : normalizePath(file)
+  const a = normalize(left), b = normalize(right)
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+}
+async function conflictRerunContext(
+  state: OrchestrationState, subtaskId: string, epoch: number, baseCommit: string, signal: AbortSignal,
+): Promise<WorkerConflict | undefined> {
+  const decision = resolvedConflicts(state).reverse().find(({ attempt, response }) =>
+    attempt.subtaskId === subtaskId && attempt.epoch < epoch && response.choice === 'rerun-serially',
+  )
+  if (!decision) return undefined
+  const { attempt, response, integration, conflict } = decision
+  const paths = [...conflict.files, ...attempt.changedFiles]
+  const candidates: WorkerConflict['candidates'] = []
+  try {
+    if (!attempt.commit) throw new Error('rejected attempt has no source commit')
+    const commits = integration.status === 'finished' ? await resolveFinishedIntegration(state.repository, state, integration, { signal }) : undefined
+    for (const applied of integration.applied.slice(0, conflict.appliedBefore)) {
+      const upstream = state.attempts[applied.attemptId]!
+      if (!upstream.changedFiles.some(file => paths.some(target => overlapFilePaths(file, target)))) continue
+      const appliedCommit = commits?.get(applied.attemptId) ?? applied.commit
+      if (!await isAncestor(state.repository, appliedCommit, baseCommit, { signal })) {
+        throw new Error(`applied commit ${appliedCommit} is outside base ${baseCommit}`)
+      }
+      candidates.push({ subtaskId: upstream.subtaskId, attemptId: upstream.attemptId, appliedCommit })
+    }
+    return {
+      requestId: response.requestId, integrationId: integration.integrationId, rejectedAttemptId: attempt.attemptId,
+      sourceCommit: attempt.commit, files: conflict.files.slice(0, 32), candidates,
+    }
+  } catch (error) {
+    signal.throwIfAborted()
+    throw new IntegrationHistoryError(`cannot verify conflict rerun for ${subtaskId} in ${integration.integrationId}: ${formatError(error)}`, { cause: error })
+  }
+}
 // 冲突处置选项：已用 attempt 数达到上限时不再提供串行重跑。
 export function conflictOptions(attemptsUsed: number, maxAttempts: number): string[] {
   return attemptsUsed < maxAttempts ? ['rerun-serially', 'skip-subtask', 'abort'] : ['skip-subtask', 'abort']
@@ -349,6 +385,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
     const worktree = manager.layout.attempt(attemptId)
     const sessionDirectory = path.join(manager.layout.root, 'sessions', attemptId)
     const dependencies = await taskDependencies(input.state, input.subtask, baseCommit, ctx.signal)
+    const conflict = await conflictRerunContext(input.state, input.subtask.id, epoch, baseCommit, ctx.signal)
     if (!planned) {
       await store.append('attempt/planned', { attemptId, subtaskId: input.subtask.id, epoch, wave: input.wave, baseCommit, budget })
       await ctx.faults.checkpoint('after-attempt-planned')
@@ -375,6 +412,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
           writeSet: input.subtask.writeSet, readHints: input.subtask.readHints ?? [], acceptance: input.subtask.acceptance,
           ...(ctx.plan.sharedNotes ? { sharedNotes: ctx.plan.sharedNotes } : {}), baseCommit, planVersion: 1,
           ...(dependencies.length ? { dependencies } : {}),
+          ...(conflict ? { conflict } : {}),
         }
         outcome = await runWorker({
           assignment, rootId: ctx.rootId, attemptId, worktree, layout: manager.layout, adapter: options.adapter, model: ctx.model, rootGroup: group,
@@ -405,7 +443,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
         summary = outcome.report.summary ? bounded(outcome.report.summary, 1024) : undefined
         if (classification === 'needs_input') detail = bounded(outcome.report.summary || 'worker requested input', 1024)
         const artifact = await writeArtifact(path.join(store.directory, 'artifacts'), {
-          assignment: { subtaskId: input.subtask.id, title: input.subtask.title, objective: input.subtask.objective, writeSet: input.subtask.writeSet, baseCommit, dependencies },
+          assignment: { subtaskId: input.subtask.id, title: input.subtask.title, objective: input.subtask.objective, writeSet: input.subtask.writeSet, baseCommit, dependencies, ...(conflict ? { conflict } : {}) },
           run: { status: runStatus, stopReason }, report: outcome.report, usage: outcome.usage,
           final: bounded(outcome.finalContent, 16 * 1024), ...(outcome.error ? { error: outcome.error } : {}), code,
         }).catch(() => undefined)
@@ -466,7 +504,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
       const attempts = state.attemptOrder.map(id => state.attempts[id]!).filter(item => item.subtaskId === subtaskId)
       const planned = attempts.find(item => item.status === 'planned')
       const terminal = attempts.some(item => TERMINAL_ATTEMPTS.has(item.status))
-      if (terminal && !ctx.retry.has(subtaskId)) continue
+      if (!planned && terminal && !ctx.retry.has(subtaskId)) continue
       if (stop.dispatch) { await skippedAttempt(subtask, waveIndex, 'dispatch stopped'); continue }
       if (!planned && epochFor(state, subtaskId) > ctx.maxAttemptsPerSubtask) {
         progress(`${subtaskId} has no attempt left; it stays unintegrated`)
@@ -476,8 +514,12 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
     }
     if (runnable.length) {
       const allocation = waveBudget(ctx.budget, state, runnable.length, options.workerBudget)
-      progress(`wave ${waveIndex + 1}/${ctx.decision.waves.length}: ${runnable.map(item => item.subtask.id).join(', ')} (${ctx.decision.mode})`)
-      await pool(runnable, ctx.decision.mode === 'parallel' ? ctx.maxWorkers : 1, async item => {
+      const hasSerialRerun = resolvedConflicts(state).some(({ attempt, response }) =>
+        response.choice === 'rerun-serially' && runnable.some(item => item.subtask.id === attempt.subtaskId),
+      )
+      const concurrency = ctx.decision.mode === 'parallel' && !hasSerialRerun ? ctx.maxWorkers : 1
+      progress(`wave ${waveIndex + 1}/${ctx.decision.waves.length}: ${runnable.map(item => item.subtask.id).join(', ')} (${hasSerialRerun ? 'serial rerun' : ctx.decision.mode})`)
+      await pool(runnable, concurrency, async item => {
         if (stop.dispatch || ctx.signal.aborted) {
           await skippedAttempt(item.subtask, waveIndex, 'dispatch stopped')
           return undefined
@@ -490,9 +532,13 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
     // 恢复后已采用的结果也必须在这里进入整合。
     state = await load()
     const appliedIds = new Set(state.integrations.flatMap(integration => integration.applied.map(item => item.attemptId)))
+    const rejectedIds = new Set(resolvedConflicts(state)
+      .filter(({ response }) => response.choice === 'rerun-serially' || response.choice === 'skip-subtask')
+      .map(({ attempt }) => attempt.attemptId))
     const order = new Map(waveIds.map((id, index) => [id, index]))
     const successes = state.attemptOrder.map(id => state.attempts[id]!)
-      .filter(item => order.has(item.subtaskId) && item.outcome === 'succeeded' && item.commit !== undefined && !appliedIds.has(item.attemptId) && !integrated.has(item.subtaskId))
+      .filter(item => order.has(item.subtaskId) && item.outcome === 'succeeded' && item.commit !== undefined &&
+        !appliedIds.has(item.attemptId) && !rejectedIds.has(item.attemptId) && !integrated.has(item.subtaskId) && !ctx.skip.has(item.subtaskId))
       .sort((left, right) => order.get(left.subtaskId)! - order.get(right.subtaskId)!)
     if (!successes.length) {
       if (stop.dispatch) break
@@ -532,6 +578,7 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
           progress(`skipped ${candidate.subtaskId}; it stays unintegrated`)
           break
         }
+        await ctx.faults.checkpoint('after-conflict-rerun-decision')
         const rerunState = await load()
         const epoch = epochFor(rerunState, candidate.subtaskId)
         if (epoch > ctx.maxAttemptsPerSubtask) {
@@ -856,7 +903,7 @@ export async function resumeOrchestrate(options: ResumeOptions): Promise<Orchest
             await recoverOpenIntegration({ store, manager, state, faults, signal })
             state = foldOrchestration(await store.read())
             const reconciled = await reconcileAttempts({
-              store, manager, repository, rootId, plan: selectedPlan, state, retry: resolved.retry,
+              store, manager, repository, rootId, plan: selectedPlan, state, retry: resolved.retry, skip: skipInput,
               ...(options.signal ? { signal: options.signal } : {}),
             })
             state = foldOrchestration(await store.read())

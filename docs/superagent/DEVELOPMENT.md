@@ -758,6 +758,8 @@ export class ApprovalBroker {
 
 派工只引用对应整合 head/tree 的验收记录。有效报告的摘要随交接传递，宿主验证其版本来源，具体陈述由下游自行核对。写入范围、`readHints`、验收命令、共享说明和依赖信息都在 worker 任务消息渲染，系统提示提供静态规则。
 
+批准串行重跑时，任务消息附带被拒 attempt、原提交、冲突文件、批准请求、当前基线，以及冲突发生前已应用且路径重叠的候选提交。路径存在文件与目录冲突时，使用原候选改动路径补充判断。候选应用提交须属于重跑基线，这些记录独立于计划依赖。
+
 worker 的初始输入（`task.assign` 渲染）只包含：根目标原文（≤ 4 KiB）、本子任务规格、`sharedNotes`、依赖子任务的 commit、changedFiles 与摘要（每项 ≤ 1 KiB）。项目规则由 worktree 内的 `AGENTS.md` 经现有 `project-context` 插件加载。
 
 不广播：其他 worker 的历史、planner 的历史、其他子任务的未整合改动。需要更多信息时，worker 自己用读工具读取其 worktree（依赖子任务的改动已在其基线中）。
@@ -902,6 +904,8 @@ async chat(request) {
 | run 已完成、结果未记（外部副作用已完成但结果未落盘） | 会话 `run/finish` 为 completed；worktree 有改动或已有带 trailer 的提交 | **不重跑**：从会话与 worktree 重新收集结果；已有带 trailer 的提交则直接采用 |
 | 结果已记、应用未记 | `attempt/finished`，无 `integration/applied` | 仅以日志承认应用，撤回 Git 中未记账的尾部后再应用该候选 |
 | 整合周期未关闭 | 有 `integration/started`，无 `integration/finished` | 先验证 Git 对象和已记录链，随后将受管 worktree 恢复到最后一个已记账提交，空链回到周期基线 |
+| 批准冲突重跑后、派工前 | `human/resolved(rerun-serially)` 已落盘，尚无更高 epoch | 恢复从已决策冲突重建重跑项。任务未整合、有剩余 attempt 且未显式跳过时自动串行补派。旧候选退出整合队列 |
+| 冲突重跑已登记 | 更高 epoch 已有 `attempt/planned` 或之后的记录 | 复用未启动的 attempt 或按已开始的 attempt 对账。已收集的新提交可直接整合 |
 | 验收已跑、未记 | 无 `verification/finished` | 重新运行验收（只在整合 worktree 内）；旧日志不复用 |
 | 预留已记、未结算 | `budget/reserved` 无结清 | `budget/unknown(cause=crash)`，需人工确认后继续派发 |
 

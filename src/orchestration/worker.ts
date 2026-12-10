@@ -26,6 +26,14 @@ export interface WorkerDependency {
   resultRef?: string
   verification: { head: string; tree: string; passed: boolean; logRefs: string[] } | null
 }
+export interface WorkerConflict {
+  requestId: string
+  integrationId: string
+  rejectedAttemptId: string
+  sourceCommit: string
+  files: string[]
+  candidates: { subtaskId: string; attemptId: string; appliedCommit: string }[]
+}
 export interface WorkerAssignment {
   rootGoal: string
   subtaskId: string
@@ -38,6 +46,7 @@ export interface WorkerAssignment {
   baseCommit: string
   planVersion: number
   dependencies?: WorkerDependency[]
+  conflict?: WorkerConflict
 }
 export interface WorkerReport {
   status: 'done' | 'needs_input' | 'blocked'
@@ -103,6 +112,7 @@ export function renderAssignment(assignment: WorkerAssignment) {
   if (assignment.readHints.length) sections.push(`Suggested reads:\n${assignment.readHints.map(item => `- ${item}`).join('\n')}`)
   if (assignment.sharedNotes) sections.push(`Shared notes:\n${assignment.sharedNotes}`)
   if (assignment.dependencies?.length) sections.push(`Already integrated dependencies:\n${JSON.stringify(assignment.dependencies, null, 2)}`)
+  if (assignment.conflict) sections.push(`Conflict rerun:\n${JSON.stringify(assignment.conflict, null, 2)}`)
   return sections.join('\n\n')
 }
 export interface WorkerInput {
