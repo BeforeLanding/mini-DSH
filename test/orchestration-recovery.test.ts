@@ -7,7 +7,7 @@ import type { ChatRequest, ChatResponse, ToolCall } from '../src/core/contracts.
 import { commitAll, git, headCommit, readCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
 import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
 import { crashAt, SimulatedCrash } from '../src/orchestration/faults.js'
-import { loadOrchestration } from '../src/orchestration/inspect.js'
+import { formatOrchestration, loadOrchestration } from '../src/orchestration/inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
 
 const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110, source: 'provider' as const, uncertain: false }
@@ -81,10 +81,34 @@ test('a completed worker run is adopted after a crash instead of being re-execut
   reportState = await loadOrchestration(resumed.directory)
   assert.equal(reportState.state.attemptOrder.length, 1)
   assert.equal(reportState.state.attempts[reportState.state.attemptOrder[0]!]?.outcome, 'succeeded')
+  assert.equal(reportState.state.attempts[reportState.state.attemptOrder[0]!]?.reportValid, undefined)
   assert.equal(await worktreeCount(resumed.directory), 1)
   assert.equal(reportState.state.verifications[0]?.exitCode, 0)
   assert.equal(await headCommit(repo), baseCommit)
   assert.deepEqual(await statusPorcelain(repo), [])
+})
+
+test('inspect distinguishes valid empty and invalid worker reports without changing the code verdict', async t => {
+  const { repo, baseDirectory } = await repository(t)
+  const model = scripted({ count: 0 })
+  const adapter = {
+    ...model,
+    async chat(request: ChatRequest): Promise<ChatResponse> {
+      const response = await model.chat(request)
+      if (response.toolCalls?.length) return response
+      return { ...response, content: response.content === report('src/a.txt') ? '```json\n{"status":"done","summary":""}\n```' : 'missing JSON' }
+    },
+  }
+  const result = await orchestrate(runOptions(repo, baseDirectory, adapter, pair))
+  assert.equal(result.status, 'completed', result.error)
+  const { state, totals, events, logPath, rootId } = await loadOrchestration(result.directory)
+  const attempts = Object.values(state.attempts)
+  assert.equal(attempts.find(attempt => attempt.subtaskId === 'st-1')?.reportValid, true)
+  assert.equal(attempts.find(attempt => attempt.subtaskId === 'st-2')?.reportValid, false)
+  assert.ok(attempts.every(attempt => attempt.outcome === 'succeeded' && attempt.summary === undefined))
+  const rendered = formatOrchestration({ logPath, rootId, state, totals, events: events.length })
+  assert.match(rendered, /st-1[^\n]+report=valid/)
+  assert.match(rendered, /st-2[^\n]+report=invalid/)
 })
 
 test('a crash after cherry-pick replays the integration from its recorded base', async t => {

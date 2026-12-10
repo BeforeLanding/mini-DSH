@@ -40,7 +40,8 @@ export function formatOrchestration(report: OrchestrationReport) {
     const code = attempt.commit ? ` commit=${attempt.commit.slice(0, 12)}` : ''
     const changed = attempt.changedFiles.length ? ` files=${attempt.changedFiles.join(',')}` : ''
     const violations = attempt.scopeViolations.length ? ` violations=${attempt.scopeViolations.join(',')}` : ''
-    lines.push(`attempt ${attemptId} ${attempt.subtaskId} epoch=${attempt.epoch} status=${attempt.status}${attempt.outcome ? ` outcome=${attempt.outcome}` : ''}${code}${changed}${violations}`)
+    const workerReport = attempt.outcome ? ` report=${attempt.reportValid === undefined ? 'unknown' : attempt.reportValid ? 'valid' : 'invalid'}` : ''
+    lines.push(`attempt ${attemptId} ${attempt.subtaskId} epoch=${attempt.epoch} status=${attempt.status}${attempt.outcome ? ` outcome=${attempt.outcome}` : ''}${code}${changed}${violations}${workerReport}`)
     if (attempt.worktree) lines.push(`  worktree: ${attempt.worktree}`)
   }
   lines.push(`ledger: requests=${totals.requests} provider=${totals.providerTokens} estimated=${totals.estimatedTokens} unknown=${totals.unknownChargedTokens} outstanding=${totals.outstandingTokens} cacheRead=${totals.cacheReadTokens}`)

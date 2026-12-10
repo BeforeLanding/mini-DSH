@@ -128,6 +128,7 @@ function validateAttemptFinished(data: Record<string, unknown>) {
   if (code.tree !== undefined) sha(code.tree, 'code.tree')
   pathList(code.changedFiles, 'code.changedFiles', 0, 10_000)
   pathList(code.scopeViolations, 'code.scopeViolations', 0, 10_000)
+  if (data.reportValid !== undefined && typeof data.reportValid !== 'boolean') throw new Error('reportValid must be a boolean')
   if (data.resultRef !== undefined) ref(data.resultRef, 'resultRef')
   optionalText(data.summary, 'summary', 1024)
   optionalText(data.detail, 'detail', 1024)

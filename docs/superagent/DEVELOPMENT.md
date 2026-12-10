@@ -617,6 +617,7 @@ export interface OrchestrationEvent<K extends keyof OrchEventData = keyof OrchEv
 
 - 父侧（编排器、后续 attempt、最终报告）只接收 `TaskResult`，不接收 worker 的会话历史。
 - `code`、`verification`、`usage` 全部由宿主从 git、会话日志、账本取得；模型报告只提供摘要、不确定项和来源路径。
+- `attempt/finished.reportValid` 是可选布尔值，表示宿主是否成功解析结构化 worker 报告。`true` 可以对应空摘要。`false` 表示报告无效。旧记录及没有可确认报告的恢复采纳显示为 `unknown`。该字段由日志折叠读取，代码判决与宿主验收继续使用各自的证据。
 - 报告中的来源路径由宿主按整合 tree 解析出 blob SHA；不存在的路径标记 `unresolved`，不会被当作证据。
 - 完整 worker 历史通过 `orchestrate inspect` 以"会话路径 + seq 区间"引用，不复制进编排日志。
 

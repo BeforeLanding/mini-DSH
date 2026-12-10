@@ -386,7 +386,8 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
         await store.append('attempt/finished', {
           attemptId, outcome: classification,
           run: { sessionId: outcome.sessionId, status: runStatus, ...(stopReason ? { stopReason } : {}) },
-          code, ...(artifact ? { resultRef: artifact.ref } : {}), ...(summary ? { summary } : {}), ...(detail ? { detail } : {}),
+          code, reportValid: outcome.report.valid,
+          ...(artifact ? { resultRef: artifact.ref } : {}), ...(summary ? { summary } : {}), ...(detail ? { detail } : {}),
           ...(classification === 'interrupted' ? { unknownSideEffects: true } : {}),
         })
         recorded = true

@@ -92,6 +92,7 @@ export interface AttemptFinished {
   outcome: AttemptOutcome
   run: { sessionId?: string; status: string; stopReason?: string }
   code: { commit?: string; tree?: string; changedFiles: string[]; scopeViolations: string[] }
+  reportValid?: boolean
   resultRef?: string
   summary?: string
   detail?: string

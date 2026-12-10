@@ -26,6 +26,7 @@ export interface AttemptState {
   tree?: string
   changedFiles: string[]
   scopeViolations: string[]
+  reportValid?: boolean
   resultRef?: string
   summary?: string
   detail?: string
@@ -179,6 +180,7 @@ function foldEvent(state: OrchestrationState, event: OrchestrationEventUnion) {
       attempt.tree = data.code.tree
       attempt.changedFiles = [...data.code.changedFiles]
       attempt.scopeViolations = [...data.code.scopeViolations]
+      attempt.reportValid = data.reportValid
       attempt.resultRef = data.resultRef
       attempt.summary = data.summary
       attempt.detail = data.detail

@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：Worker 报告有效性（2026-12-10）
+
+`attempt/finished.reportValid` 由宿主落盘，inspect 从折叠态显示 `valid`、`invalid` 或 `unknown`。`test/orchestration-recovery.test.ts` 验证有效空摘要、无效模型报告及恢复采纳。Git Bash 环境的 `pnpm check`、`pnpm lint`、`pnpm test` 通过，692 项通过，30 项按平台条件跳过。真实模型请求 0。
+
 ## 协作加固：整合恢复（2026-12-10）
 
 `recovery.ts` 先从对象库验证周期基线及应用链，并保留每个已记账 SHA。发现异常时保留 worktree 和未关闭日志。`test/orchestration-recovery.test.ts` 覆盖第二次 cherry-pick 未记账、已恢复 HEAD 后再次崩溃，以及异常合并提交被拒。Git Bash 环境执行 `pnpm check`、`pnpm lint`、`pnpm test`，构建及语法检查通过，lint 无诊断，691 项通过、30 项按平台条件跳过。真实模型请求 0。
