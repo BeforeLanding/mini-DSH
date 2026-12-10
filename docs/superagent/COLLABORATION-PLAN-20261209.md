@@ -33,7 +33,7 @@
 
 普通会话直接处理明确的局部缺陷。有独立调查价值时，`contextRefs` 只提供父 Agent 已观察并经宿主验明的少量入口文件。例如接口兼容调查从公共导出入口出发，边界测试设计从代表性用例出发。子 Agent 用已有 `glob`、`grep`、`read_file` 分别追踪调用方或找相关测试，再返回有来源的摘要。这样可以把广泛阅读留在子会话。父 Agent 复读会影响修复的关键证据。reviewer 继续遵守候选锚点与版本校验。父 Agent 已读全量材料时，派发、等待和复核会放大成本。这一机制解释了一个潜在阻力，历史 0/4 调用无法归因到具体原因。[工具说明](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/plugins/delegation.ts) · [锚点与证据核验](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-runtime.ts)
 
-`parseChildFindings` 目前直接解析裸 JSON，格式偏差或不匹配的哈希会让该子任务返回 `invalid_result`。本轮允许单个包住完整响应的 JSON 代码块，兼容无语言标记和 `json` 标记，保留裸 JSON。对原始响应先实施字节与 token 上限，拆除可选围栏后继续执行原有字段、路径和当前文件哈希校验。带围栏外说明、多个代码块、错误 SHA 和过期证据均应被拒绝。同批其他合法子结果继续可用。本轮更新现有 usage 指引，强调“从少量锚点继续调查”。格式修复先走本地解析，无需追加模型请求。需要去掉 64 位哈希手抄时，可另行评估由宿主绑定子会话实际读取记录，先证明有足够的错误样本和可追溯的读取事件。[解析契约](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-contracts.ts) · [发布子结果](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-runtime.ts)
+`parseChildFindings` 目前直接解析裸 JSON，格式偏差或不匹配的哈希会让该子任务返回 `invalid_result`。本轮允许单个包住完整响应的 JSON 代码块，兼容无语言标记和 `json` 标记、LF 和 CRLF，保留裸 JSON。对原始响应先实施字节与 token 上限。拆除首尾围栏前确认块内部没有额外的独立围栏行，含缩进或行尾空白的围栏也计入，防止把相邻两块误判为一块。解析后继续执行原有字段、路径和当前文件哈希校验。带围栏外说明、多个代码块、错误 SHA 和过期证据均应被拒绝。同批其他合法子结果继续可用。同步更新 `delegation:usage` 和 `delegate_tasks` 的描述，说明父 Agent 提供少量已读入口锚点，子 Agent 用 `glob`、`grep`、`read_file` 扩展调查。测试继续核对默认关闭委派时的工具 schema 哈希。格式修复先走本地解析，无需追加模型请求。需要去掉 64 位哈希手抄时，可另行评估由宿主绑定子会话实际读取记录，先证明有足够的错误样本和可追溯的读取事件。[解析契约](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-contracts.ts) · [发布子结果](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-runtime.ts) · [默认工具清单测试](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/test/agent-capabilities.test.ts)
 
 用户选择写入编排后，planner 或文件计划提供 DAG。合法计划中若只有一个 ready 节点，则串行推进。若同波有两个独立写集、清楚的接口和验收方式，则在现有预算许可下并行。若两个任务都要修改同一注册表，则计划校验拒绝该波次，改计划为先产生接口、后更新调用方，或交由单一 writer。**首版将选择理由显示给维护者，普通会话不会自动切换成多写入者。**
 
@@ -53,7 +53,7 @@
 
 正常派工只使用已完成整合周期中的应用记录，确认周期 `head` 在消费者 `baseCommit` 的历史上，再确认实际应用的提交属于该周期。核对 `attemptId`、`sourceCommit` 与生产者的终态记录，绝不按最新成功 attempt 猜测。交接里的验收证据必须匹配被检查的 `head/tree`。更早版本的根验收结果可以作为历史记录展示。
 
-`recoverOpenIntegration` 当前在重置整合 worktree 后逐条重新 cherry-pick，最后写入 `integration/finished`。提交者时间或父提交变化都可能改变重放 SHA，原 `integration/applied.commit` 仍留在旧日志。本轮优先直接恢复已记录的 Git 提交链。以 `integration/started.baseCommit` 为起点，按 `integration/applied` 顺序验证 Git 对象、逐个直接父提交，以及提交消息中宿主绑定的 root、attempt、subtask 和 cherry-pick 来源。整条链成立后，将受管整合 worktree 恢复到最后一个已记录提交，空链则回到波次基线，再写入实际 head/tree。这样保留已落盘的 SHA，也能撤掉仅写入 Git、尚未写入 JSONL 的尾部候选。任何对象缺失或链路不一致时，在触碰整合 worktree 前停下并报告 `integrationId` 与 `attemptId`，由维护者检查。采用已有对象也避免依赖单独固定 `GIT_COMMITTER_DATE` 的重放技巧。[整合写入顺序](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/integrator.ts) · [恢复流程](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts#L51)
+`recoverOpenIntegration` 当前在重置整合 worktree 后逐条重新 cherry-pick，最后写入 `integration/finished`。提交者时间或父提交变化都可能改变重放 SHA，原 `integration/applied.commit` 仍留在旧日志。本轮优先直接恢复已记录的 Git 提交链。**先只读校验 Git 对象库，再操作 worktree。** 以 `integration/started.baseCommit` 为起点，按 `integration/applied` 顺序确认每个应用提交恰有一个父提交（`parents.length === 1`），其父提交须等于前一个应用提交或波次基线。逐条核对宿主绑定的 root、attempt、subtask 和 cherry-pick 来源。整条链通过后，才调用可能创建 worktree 的 `ensureIntegration`，并根据现场状态执行 `cherryPickAbort` 与重置。将受管整合 worktree 恢复到最后一个已记录提交，空链则回到波次基线，再写入实际 head/tree。这样保留已落盘的 SHA，也能撤掉仅写入 Git、尚未写入 JSONL 的尾部候选。对象缺失、父提交数量异常或链路不一致时，保留 worktree 现场并报告 `integrationId` 与可定位的 `attemptId`。采用已有对象也避免依赖单独固定 `GIT_COMMITTER_DATE` 的重放技巧。[整合写入顺序](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/integrator.ts) · [恢复流程](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts#L51)
 
 历史上已完成重放的周期，按 `integration/started.baseCommit` 到已记录 `integration/finished.head` 的第一父链逐条匹配应用顺序、精确 trailer 值和 cherry-pick 来源，验证 head/tree 后再检查消费者基线的祖先关系。唯一匹配时使用链上的 SHA 并标注来自历史重放。模糊匹配、未整合或证据缺失时，暂停下游并保留 inspect 能力。历史事件原样保存，Git 仅用于核验日志指向的对象。为此加入两个崩溃点，分别覆盖至少一条 `integration/applied` 已落盘时和恢复已移动 worktree 但还未写 `integration/finished` 时。测试显式制造不同的提交者时间，覆盖历史漂移、匹配失败和二次恢复。
 
@@ -63,7 +63,9 @@
 
 用户选择 `rerun-serially` 时，为派工增加单独的冲突上下文。由 `integration/conflict`、对应的 `human/resolved` 和当前整合分支派生，包含被拒的 attempt、原始提交、冲突路径、重跑基线，以及在冲突点前已应用且改动路径重叠的候选提交。候选项可含多个，无法定位时保留冲突路径或日志中的未知标记。此信息独立于计划的 `dependsOn`，支持当前整合周期尚未关闭的情况。执行前确保候选提交是新基线的祖先。恢复时利用同一冲突与决策记录重建上下文，并将已决策重跑或跳过的旧候选排除在整合队列外。覆盖即时重跑、决策落盘后崩溃、重跑 attempt 已完成但还未整合三条路径，检查重跑基线、上下文一致且旧候选不再应用。[即时冲突处理](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/orchestrator.ts#L482) · [恢复决策](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts)
 
-`workerGuidance` 保留职责、写集纪律、工具约束和输出要求等静态规则。`renderAssignment` 一次渲染目标、子任务、写集、验收命令、共享说明、依赖和冲突上下文。裁剪时优先保留 ID、提交、路径与证据引用，将摘要放在之后。测试检查动态字段只出现一次，冻结布局下不同派工共享相同的静态指引。缓存收益留待真实模型数据检验。[现有 worker 提示](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/worker.ts#L71)
+恢复对账须主动处理已落盘的 `conflict → rerun-serially` 决策。当前 `resolvePendingHumans` 跳过已响应请求，旧冲突 attempt 已结束，派工也依赖 `retry` 集合放行。如果冲突子任务尚未整合、没有更高 `epoch` 的后续 attempt、下一次 attempt 未超过 `maxAttemptsPerSubtask`，且本次恢复未显式要求跳过该子任务，将其自动加入 `retry`。若更高 `epoch` 的 attempt 已存在，由现有对账处理该 attempt。故障注入点放在 `human/resolved` 落盘后、下一条 `attempt/planned` 前。验收时直接执行无 `--retry` 的 `resume`，核对仅补派一个新 attempt、沿用已选重跑理由且旧候选未再整合，并覆盖新 attempt 已落盘后再次恢复的去重路径。[恢复对账](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts) · [派工准入](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/orchestrator.ts#L442)
+
+`workerGuidance` 保留职责、写集纪律、工具约束和输出要求等静态规则。`renderAssignment` 一次渲染目标、子任务、写集、建议读取路径（`readHints`）、验收命令、共享说明、依赖和冲突上下文。裁剪时优先保留 ID、提交、路径与证据引用，将摘要放在之后。测试用非空 `readHints` 检查建议路径随派工传递，动态字段各出现一次，冻结布局下不同派工共享相同的静态指引。缓存收益留待真实模型数据检验。[现有 worker 提示](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/worker.ts#L71)
 
 **现有夹具的例子。** 第一波 `st-1` 修 `normalizeName`、`st-2` 修 `uniqueById`，两者独立写入。第二波 `st-3` 在两个整合提交都可见的基线上实现 `describePeople`。`names` 对所有输入保序且保留重复 ID 的人员，`count` 才按 ID 去重。此公共条款已由 ET-2 补入目标。新验收故意注入一份“names 也去重”的上游摘要，要求宿主展示摘要来源、交接仍指向正确提交，最终隐藏检查能拒绝错误实现。这个例子把“交接到了正确代码”和“理解了正确需求”分别测出来。[夹具与校验器](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/scripts/orchestration-fixtures.ts)
 
@@ -75,7 +77,7 @@
 
 - **配置暴露。** v1 由协议与组标识推导，未知协议或缺失配置时标为未知。
 - **模型发起。** 在 `assistant/tool_calls` 统计 `delegate_tasks`，另记 `tool/start` 表示进入工具执行。发起后遇到预算或取消的 `skipped` 结果与执行后返回错误分别计数。
-- **宿主建批。** 统计 `delegation/start`，以父会话、run、调用批次序号和调用 ID 对齐。重复 ID 按出现顺序匹配对应调用，无法匹配时标记证据不完整。有 `tool/start` 且对应结果 `isError=true`、状态 `completed`，同时无建批记录时，计为建批前错误。中断或未知结果单列。
+- **宿主建批。** 在同一父会话内，按事件信封的 `runId`、`assistant/tool_calls.seq === delegation/start.data.toolSequence` 和 `toolCallId` 精确匹配模型发起与建批。`tool/start` 和 `tool/result` 无 `toolSequence`，在同一 `runId` 内按调用 ID 与事件顺序配对。跳过的结果归到对应的模型调用，缺少 `tool/start` 的结果不能借用其他轮次的开始事件。缺少键或归属不明时标为缺证。有 `tool/start` 且对应结果 `isError=true`、状态 `completed`，同时无建批记录时，计为建批前错误。中断或未知结果单列。
 - **有效子结果。** 按 `batchId` 和 `delegationId` 统计 `delegation/child-finish(status=completed)`。它代表当时通过运行时格式和哈希校验。失败、过期、取消、跳过和未知按各自状态计数。有效率以 `delegation/child-created` 所记录的已创建子 Agent 为分母，零分母显示不适用。
 
 父日志缺失、会话映射歧义、尾部半行或运行缺少终态时，保留已确认的观测计数，并将该 run 标为缺证。汇总分别给出计划分母与日志完整的分母，只有完整记录才能支持“零调用”。报告只输出计数、运行标识和证据状态。冻结证据目录原样保留。复用原有分母、通过率和重评分结果，另以脚本事件覆盖未调用、发起后跳过、建批前错误、有效结果与损坏日志。[调用事件顺序](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/agent-loop-runtime.ts#L309) · [日志检查器](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/session-inspect.ts)
@@ -90,7 +92,7 @@
 
 1. **整合恢复与可靠交接，3–4 天。** 按可独立回退的行为拆提交。先改 `git.ts`、`recovery.ts` 及故障注入，验证已记账提交链的精确恢复和未记账尾部的处理。再更新交接解析与 worker 派工，验证正常两波及旧重放日志。最后补 `reportValid` 与冲突重跑上下文，各自覆盖旧记录、恢复和提示渲染。主验收为交接引用对应有效应用事件且属于消费者基线，已记账提交不重复应用，无可信依赖时不派发。
 2. **决策与委派观测，1–2 天。** 更新 `src/orchestration/inspect.ts`、`src/core/session-inspect.ts` 与 `scripts/eval-orchestration-report.ts`。验收为旧四臂分母与判决一致，D 组 4 份完整父会话可重复得到 0 次发起、0 次进入执行、0 次建批，脚本用例能区分跳过、错误和缺证。核对采集前后冻结证据的哈希。
-3. **加固只读结果格式与入口指引，1 天。** 修改 `delegation-contracts.ts` 与 `src/plugins/delegation.ts`。脚本模型覆盖裸 JSON、单一围栏、格式错误、超限、哈希误抄、过期证据和同批部分成功。验收以现有权限、锚点约束、预算及最终结果为准。模型实际使用率留给将来可能进行的真实模型对照。
+3. **加固只读结果格式与入口指引，1 天。** 修改 `delegation-contracts.ts` 与 `src/plugins/delegation.ts`。脚本模型覆盖裸 JSON、LF 与 CRLF 单一围栏、相邻两块拒绝、格式错误、超限、哈希误抄、过期证据和同批部分成功。验收以现有权限、锚点约束、预算及最终结果为准。模型实际使用率留给将来可能进行的真实模型对照。
 4. **离线对照与发布判定，2 天。** 在 `scripts/{orchestration-fixtures,eval-orchestrate-arms,eval-orchestration-report}.ts` 用新协议装配冲突、只读多源调查和最小局部修复用例。计划级冲突用相交写集验证派发前拒绝。运行时冲突复用已有文件/目录碰撞思路，在计划校验允许的写集下制造实际 Git 整合冲突，覆盖串行重跑与恢复；共享注册表本身若两方声明同一路径，归入计划级拒绝用例。组合夹具注入误导摘要，验证真实上游提交仍能交接，隐藏验收仍能拒绝按错误摘要生成的实现。参考解、隐藏反例、证据归属和取消恢复可用脚本模型与临时 Git 仓库独立复验。
 
 ## 如何判断值得继续投入
