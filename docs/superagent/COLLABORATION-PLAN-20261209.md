@@ -1,10 +1,10 @@
 # mini-DSH 多 Agent 协作开发方案
 
-2026-12-09 · 架构提案 · 基线为远程 `main@384b5e5`，包版本为 `0.3.1`。面向维护 TypeScript / Cordis 本地编码 Harness 的开发者。[源码快照](https://github.com/BeforeLanding/mini-DSH/tree/384b5e5fd1a56992ddb64e1c3e8f088896c4ab28)
+2026-12-09 初稿 · 2026-12-10 评审修订 · 架构提案。源码基线为 `main@384b5e5`，包版本为 `0.3.1`。面向维护 TypeScript / Cordis 本地编码 Harness 的开发者。[源码快照](https://github.com/BeforeLanding/mini-DSH/tree/384b5e5fd1a56992ddb64e1c3e8f088896c4ab28)
 
 ## 建议先做哪件事
 
-**第一项改动是让维护者能从一次运行回答三个问题：任务有没有委派、下游用的是哪次实际整合的改动、最终有哪些验收证据。** 现有运行时已经能并发写代码。眼下最影响取舍的是两个具体问题。第一，打开只读委派后，历史实验里 4 次都没调用工具。第二，跨波次派工已经传递摘要和提交号，但交接代码从成功 attempt 中取最近一次，整合日志另有实际应用的 attempt 和提交。把两者关联起来，维护者才能定位错误交接，随后才值得调整调度策略。[四臂实测](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/docs/superagent/RESULTS-20261108.md) · [交接实现](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/orchestrator.ts#L183) · [整合事件](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/contracts.ts)
+**先修复跨波次交接与恢复，再补委派观测。** 当前派工按最近成功的 attempt 取摘要和 worker 原始提交。下游实际使用的是整合分支上的提交，且崩溃重放可能改变已记录的整合 SHA。首要验收是下游引用的实际提交属于其基线，即使中途冲突重试或恢复也能验证。只读委派优先降低结果解析失败和父 Agent 的重复读取成本，提示 A/B 实验留给未来重启真实模型对照时评估。[四臂实测](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/docs/superagent/RESULTS-20261108.md) · [交接实现](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/orchestrator.ts#L183) · [恢复实现](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts#L51)
 
 推荐沿用一个用户任务负责人。单点修复由当前会话完成，能独立回答的问题交给只读子 Agent，写入范围与依赖清楚的任务进入显式 `orchestrate`。宿主继续持有写集、预算、整合顺序和验收权。下一轮的交付物是一套可离线验证的改进。项目在 11 月 23 日已收口第二批付费实验，模型效果仍是开放问题。[项目收口记录](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/PROGRESS.md)
 
@@ -29,13 +29,13 @@
 
 ## 拟议的协作路径
 
-### 1. 先观察选择，再引导委派
+### 1. 只读委派的适用条件与结果解析
 
-普通会话处理一个明确缺陷、一个可执行检查的任务。用户已开启只读委派且存在可独立回答、可给出来源的问题时，主 Agent 可调用现有工具。例如接口兼容调查与边界测试设计分别使用 analyst 和 test_designer，输入为已读取的路径、各自问题和输出要求。主 Agent 逐条复核证据，决定采用哪些结论。只读结果过期或证据不足时，将该问题保留为未解项，重新读取相关文件。
+普通会话直接处理明确的局部缺陷。有独立调查价值时，`contextRefs` 只提供父 Agent 已观察并经宿主验明的少量入口文件。例如接口兼容调查从公共导出入口出发，边界测试设计从代表性用例出发。子 Agent 用已有 `glob`、`grep`、`read_file` 分别追踪调用方或找相关测试，再返回有来源的摘要。这样可以把广泛阅读留在子会话。父 Agent 复读会影响修复的关键证据。reviewer 继续遵守候选锚点与版本校验。父 Agent 已读全量材料时，派发、等待和复核会放大成本。这一机制解释了一个潜在阻力，历史 0/4 调用无法归因到具体原因。[工具说明](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/plugins/delegation.ts) · [锚点与证据核验](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-runtime.ts)
+
+`parseChildFindings` 目前直接解析裸 JSON，格式偏差或不匹配的哈希会让该子任务返回 `invalid_result`。本轮允许单个包住完整响应的 JSON 代码块，兼容无语言标记和 `json` 标记，保留裸 JSON。对原始响应先实施字节与 token 上限，拆除可选围栏后继续执行原有字段、路径和当前文件哈希校验。带围栏外说明、多个代码块、错误 SHA 和过期证据均应被拒绝。同批其他合法子结果继续可用。本轮更新现有 usage 指引，强调“从少量锚点继续调查”。格式修复先走本地解析，无需追加模型请求。需要去掉 64 位哈希手抄时，可另行评估由宿主绑定子会话实际读取记录，先证明有足够的错误样本和可追溯的读取事件。[解析契约](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-contracts.ts) · [发布子结果](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-runtime.ts)
 
 用户选择写入编排后，planner 或文件计划提供 DAG。合法计划中若只有一个 ready 节点，则串行推进。若同波有两个独立写集、清楚的接口和验收方式，则在现有预算许可下并行。若两个任务都要修改同一注册表，则计划校验拒绝该波次，改计划为先产生接口、后更新调用方，或交由单一 writer。**首版将选择理由显示给维护者，普通会话不会自动切换成多写入者。**
-
-在 `orchestrate inspect` 展示已记录的 `plan/decision.reason`、波次和实际启动数。在 D 的评测报告中区分工具暴露、模型发起调用、宿主建批、有效子结果四步。可从工具列表、工具调用和 `delegation/*` 事件观察前三步，末步按完成并通过证据校验的子结果计。缺少历史字段标为“未知”。只要没有决策记录，就将未调用原因记为“未观测”；任务文本只用于人工分析。[现有 inspect](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/inspect.ts) · [只读运行时](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/delegation-runtime.ts)
 
 ### 2. 让下游消费实际整合的版本
 
@@ -49,37 +49,64 @@
 验收状态     待根验收，或引用该 head/tree 已落盘的检查结果
 ```
 
-同一依赖出现重试时，仅选择当前有效整合链上实际应用的 attempt。缺少应用事件或无法确定基线时，暂停该依赖的下游派发并输出原因。旧日志若足以推导便恢复派工，证据不足的旧日志仍可 inspect。报告摘要超长时保留提交、路径与引用，再裁剪文本。子任务成功、改动已整合、目标已验收分别展示。一个无效的结构化 worker 报告不能提供文字证据，已有 diff 和宿主验收仍按各自的事实判定。
+#### 崩溃恢复与提交身份
+
+正常派工只使用已完成整合周期中的应用记录，确认周期 `head` 在消费者 `baseCommit` 的历史上，再确认实际应用的提交属于该周期。核对 `attemptId`、`sourceCommit` 与生产者的终态记录，绝不按最新成功 attempt 猜测。交接里的验收证据必须匹配被检查的 `head/tree`。更早版本的根验收结果可以作为历史记录展示。
+
+`recoverOpenIntegration` 当前在重置整合 worktree 后逐条重新 cherry-pick，最后写入 `integration/finished`。提交者时间或父提交变化都可能改变重放 SHA，原 `integration/applied.commit` 仍留在旧日志。本轮优先直接恢复已记录的 Git 提交链。以 `integration/started.baseCommit` 为起点，按 `integration/applied` 顺序验证 Git 对象、逐个直接父提交，以及提交消息中宿主绑定的 root、attempt、subtask 和 cherry-pick 来源。整条链成立后，将受管整合 worktree 恢复到最后一个已记录提交，空链则回到波次基线，再写入实际 head/tree。这样保留已落盘的 SHA，也能撤掉仅写入 Git、尚未写入 JSONL 的尾部候选。任何对象缺失或链路不一致时，在触碰整合 worktree 前停下并报告 `integrationId` 与 `attemptId`，由维护者检查。采用已有对象也避免依赖单独固定 `GIT_COMMITTER_DATE` 的重放技巧。[整合写入顺序](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/integrator.ts) · [恢复流程](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts#L51)
+
+历史上已完成重放的周期，按 `integration/started.baseCommit` 到已记录 `integration/finished.head` 的第一父链逐条匹配应用顺序、精确 trailer 值和 cherry-pick 来源，验证 head/tree 后再检查消费者基线的祖先关系。唯一匹配时使用链上的 SHA 并标注来自历史重放。模糊匹配、未整合或证据缺失时，暂停下游并保留 inspect 能力。历史事件原样保存，Git 仅用于核验日志指向的对象。为此加入两个崩溃点，分别覆盖至少一条 `integration/applied` 已落盘时和恢复已移动 worktree 但还未写 `integration/finished` 时。测试显式制造不同的提交者时间，覆盖历史漂移、匹配失败和二次恢复。
+
+#### 报告有效性与冲突重跑
+
+选用可选 `attempt/finished.reportValid: boolean`，同步更新 `contracts.ts`、`validation.ts`、`state.ts` 和 `inspect.ts`。正常完成时写入 worker 解析结果。通过恢复采纳提交但没有可信解析结果时省略该字段，旧日志同样显示为“未知”。`true` 配空摘要代表有效空报告，`false` 代表解析失败，缺字段代表无已落盘的判定。只有 `true` 的非空摘要进入下游提示。产物引用可供排查，折叠与恢复无需加载 artifact。结构有效的摘要依旧只是模型陈述。宿主对 diff、整合与测试分别判定，已有代码完成状态由各自证据决定。
+
+用户选择 `rerun-serially` 时，为派工增加单独的冲突上下文。由 `integration/conflict`、对应的 `human/resolved` 和当前整合分支派生，包含被拒的 attempt、原始提交、冲突路径、重跑基线，以及在冲突点前已应用且改动路径重叠的候选提交。候选项可含多个，无法定位时保留冲突路径或日志中的未知标记。此信息独立于计划的 `dependsOn`，支持当前整合周期尚未关闭的情况。执行前确保候选提交是新基线的祖先。恢复时利用同一冲突与决策记录重建上下文，并将已决策重跑或跳过的旧候选排除在整合队列外。覆盖即时重跑、决策落盘后崩溃、重跑 attempt 已完成但还未整合三条路径，检查重跑基线、上下文一致且旧候选不再应用。[即时冲突处理](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/orchestrator.ts#L482) · [恢复决策](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/recovery.ts)
+
+`workerGuidance` 保留职责、写集纪律、工具约束和输出要求等静态规则。`renderAssignment` 一次渲染目标、子任务、写集、验收命令、共享说明、依赖和冲突上下文。裁剪时优先保留 ID、提交、路径与证据引用，将摘要放在之后。测试检查动态字段只出现一次，冻结布局下不同派工共享相同的静态指引。缓存收益留待真实模型数据检验。[现有 worker 提示](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/worker.ts#L71)
 
 **现有夹具的例子。** 第一波 `st-1` 修 `normalizeName`、`st-2` 修 `uniqueById`，两者独立写入。第二波 `st-3` 在两个整合提交都可见的基线上实现 `describePeople`。`names` 对所有输入保序且保留重复 ID 的人员，`count` 才按 ID 去重。此公共条款已由 ET-2 补入目标。新验收故意注入一份“names 也去重”的上游摘要，要求宿主展示摘要来源、交接仍指向正确提交，最终隐藏检查能拒绝错误实现。这个例子把“交接到了正确代码”和“理解了正确需求”分别测出来。[夹具与校验器](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/scripts/orchestration-fixtures.ts)
 
-### 3. 预算、中断与降级
+### 3. 历史委派观测
 
-调度继续通过 `TaskGroupBudgetCoordinator` 预留和结算；启动建议只读根余额、在途请求和已配置上限，最终准入仍以账本为准。没有启动额度时记录预算停止，保留已完成的交付物和未完成的子任务。在同一根上悄悄另开一个不计费的单 Agent 会话，会破坏预算可解释性。只读子 Agent 返回后由父会话收敛，worker 不再派孙任务。迟到结果按 attempt 和 epoch 归属，恢复时复用已有整合事实，涉及未知副作用时沿用现有 `resume` 决策。若启用新提示或交接格式后表现退化，可关闭提示、退回原执行策略；已写入日志继续可读。[预算账本](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/task-group-budget.ts) · [编排决策与恢复约束](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/docs/superagent/DECISIONS.md)
+`orchestrate inspect` 从既有编排事件展示 `plan/decision.reason`、每个波次的子任务和实际启动数。历史评测报告以 manifest 的 `runOrder` 和各目录 `run.json.runId` 对齐记录。冻结的 `orchestration-four-arm-v1` 只存组标识，由该版矩阵定义将 D 映射为配置开放只读委派。历史会话缺少发送给模型的工具清单，报告应标明“按协议推导”。未来协议可在 manifest 显式记录每组配置，并在需要时记录实际工具可用性。[四臂定义](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/scripts/eval-orchestrate.ts) · [现有报告](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/scripts/eval-orchestration-report.ts)
+
+只读加载 `runs/<运行目录>/session/<sessionId>/events.jsonl` 中的父会话，扩展 `session-inspect.ts` 的验证后流式聚合。现有 trace 视图只保留尾部，采集走完整已验证事件流。每条指标保留可解释的事件来源。
+
+- **配置暴露。** v1 由协议与组标识推导，未知协议或缺失配置时标为未知。
+- **模型发起。** 在 `assistant/tool_calls` 统计 `delegate_tasks`，另记 `tool/start` 表示进入工具执行。发起后遇到预算或取消的 `skipped` 结果与执行后返回错误分别计数。
+- **宿主建批。** 统计 `delegation/start`，以父会话、run、调用批次序号和调用 ID 对齐。重复 ID 按出现顺序匹配对应调用，无法匹配时标记证据不完整。有 `tool/start` 且对应结果 `isError=true`、状态 `completed`，同时无建批记录时，计为建批前错误。中断或未知结果单列。
+- **有效子结果。** 按 `batchId` 和 `delegationId` 统计 `delegation/child-finish(status=completed)`。它代表当时通过运行时格式和哈希校验。失败、过期、取消、跳过和未知按各自状态计数。有效率以 `delegation/child-created` 所记录的已创建子 Agent 为分母，零分母显示不适用。
+
+父日志缺失、会话映射歧义、尾部半行或运行缺少终态时，保留已确认的观测计数，并将该 run 标为缺证。汇总分别给出计划分母与日志完整的分母，只有完整记录才能支持“零调用”。报告只输出计数、运行标识和证据状态。冻结证据目录原样保留。复用原有分母、通过率和重评分结果，另以脚本事件覆盖未调用、发起后跳过、建批前错误、有效结果与损坏日志。[调用事件顺序](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/agent-loop-runtime.ts#L309) · [日志检查器](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/session-inspect.ts)
+
+### 4. 预算、中断与降级
+
+调度继续通过 `TaskGroupBudgetCoordinator` 预留和结算。额度不足时记录预算停止，保留已完成的交付物和未完成的子任务。只读子 Agent 返回后由父会话收敛。同步 worker 池在关闭日志前等待子任务收尾，`attempt/late` 目前只有协议与折叠定义，调度器尚未发射。恢复时复用已落盘的整合事实，涉及未知副作用时沿用现有 `resume` 决策。交接证据无法验证时，inspect 显示原始状态和阻塞原因。[预算账本](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/core/task-group-budget.ts) · [编排状态机](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/src/orchestration/state.ts)
 
 ## 实施顺序与独立验收
 
-以下为单人熟悉仓库时的粗估，共 6–9 个开发日。每项可独立评审和回退。进入实施时，将获采纳的契约写回 `docs/superagent/DEVELOPMENT.md`，任务和验证记录进入同目录的 TASKS 与 CHANGES。
+以下为熟悉仓库的单人粗估，共 7–9 个开发日。优先交付前两项。进入实施时，将获采纳的契约写回 `docs/superagent/DEVELOPMENT.md`，任务和验证记录进入同目录的 TASKS 与 CHANGES。
 
-1. **观察现有决策，1–2 天。** 改 `src/orchestration/inspect.ts` 与 `scripts/eval-orchestration-report.ts`，只读派生指标。复用旧批次重评分，另设一份工具可用但未调用和一份发起后被拒的脚本轨迹。验收为旧四臂分母与判决一致、零调用与拒绝可区分、读取同一日志两次结果一致且无写入。
-2. **绑定实际整合的交接，2–3 天。** 改 `src/orchestration/{orchestrator,worker}.ts`，在现有 types、state 与 recovery 中仅补必要的读取逻辑。先覆盖正常两波，再构造同一子任务有多个 attempt、冲突后串行重跑、整合已完成但下游尚未派发的崩溃点。验收为每个消费引用都能连回有效的应用事件，恢复前后选中同一版本，未整合依赖派发数为零。现有模型报告与宿主证据各自可追溯。
-3. **实验性只读委派提示，1–2 天。** 在 `src/plugins/delegation.ts` 现有 usage 指引中，经可关闭的配置加入两组正反例。多模块调查给出互补问题和明确证据要求，局部修复直接执行。工具参数沿用现有契约，默认关闭委派的会话维持已有 schema。以 `test/delegation.test.ts` 的脚本模型覆盖合法调用、错误引用、陈旧证据和零委派负对照。验收以输入约束、权限、预算和返回值为准，脚本选择仅用于覆盖分支。
-4. **离线对照与发布判定，2 天。** 扩展 `scripts/{orchestration-fixtures,eval-orchestrate-arms,eval-orchestration-report}.ts` 的新协议，冻结旧 manifest。加入共享注册表冲突、只读多源调查和一个过小的负对照。先跑矩阵装配，再跑脚本模型和临时 Git 仓库。验收为参考解全部通过、故意的错误解全部被对应检查抓到、旧日志可读、取消或崩溃恢复无重复写入。交付可复现报告和开关说明。
+1. **整合恢复与可靠交接，3–4 天。** 按可独立回退的行为拆提交。先改 `git.ts`、`recovery.ts` 及故障注入，验证已记账提交链的精确恢复和未记账尾部的处理。再更新交接解析与 worker 派工，验证正常两波及旧重放日志。最后补 `reportValid` 与冲突重跑上下文，各自覆盖旧记录、恢复和提示渲染。主验收为交接引用对应有效应用事件且属于消费者基线，已记账提交不重复应用，无可信依赖时不派发。
+2. **决策与委派观测，1–2 天。** 更新 `src/orchestration/inspect.ts`、`src/core/session-inspect.ts` 与 `scripts/eval-orchestration-report.ts`。验收为旧四臂分母与判决一致，D 组 4 份完整父会话可重复得到 0 次发起、0 次进入执行、0 次建批，脚本用例能区分跳过、错误和缺证。核对采集前后冻结证据的哈希。
+3. **加固只读结果格式与入口指引，1 天。** 修改 `delegation-contracts.ts` 与 `src/plugins/delegation.ts`。脚本模型覆盖裸 JSON、单一围栏、格式错误、超限、哈希误抄、过期证据和同批部分成功。验收以现有权限、锚点约束、预算及最终结果为准。模型实际使用率留给将来可能进行的真实模型对照。
+4. **离线对照与发布判定，2 天。** 在 `scripts/{orchestration-fixtures,eval-orchestrate-arms,eval-orchestration-report}.ts` 用新协议装配冲突、只读多源调查和最小局部修复用例。计划级冲突用相交写集验证派发前拒绝。运行时冲突复用已有文件/目录碰撞思路，在计划校验允许的写集下制造实际 Git 整合冲突，覆盖串行重跑与恢复；共享注册表本身若两方声明同一路径，归入计划级拒绝用例。组合夹具注入误导摘要，验证真实上游提交仍能交接，隐藏验收仍能拒绝按错误摘要生成的实现。参考解、隐藏反例、证据归属和取消恢复可用脚本模型与临时 Git 仓库独立复验。
 
 ## 如何判断值得继续投入
 
-- **按问题配对。** R 对 R-serial 使用同一目标、计划、基线、模型与预算，仅改变并发上限。S 对 D 使用同一普通会话和输入，仅改变委派能力，在所有计划运行中报告真实调用率。提示实验则在启用 D 的同一条件下做新旧提示配对。端到端 planner 另作实验组，单独计算其失败、时延和消耗。
+- **按问题配对。** R 对 R-serial 使用同一目标、计划、基线、执行器与预算，仅改变并发上限。S 对 D 使用同一普通会话和输入，仅改变委派能力，按完整日志报告委派调用率并标注覆盖率。未来若重启真实模型评测，再考虑同一 D 配置下的提示版本对照及端到端 planner 实验，并单列 planner 的失败、时延和消耗。
 - **先消除已知混杂。** 在新协议里统一执行器的 context layout、时钟策略、验收口径、审批策略和根预算，单独记录每 worker 的时间上限。预先登记必要条款并检查所有组可见。保留外部隐藏验收，隔离模型可见材料。固定同一批中的模型标识、夹具版本、运行顺序的随机种子，记录实际缓存命中；固定配置仍可能产生不同的缓存效果。
 - **分开看正确性与代价。** 报告隐藏验收通过数 / 计划运行数，以及通过数 / 可评分数。单列基础设施错误、未启动和证据缺失。报告实际调用委派的运行数 / 开放工具的运行数，已验证结果数 / 已启动子任务数，冲突、过期引用、人工接管数。按任务列出配对总墙钟、provider tokens、请求数及价格口径，脚本模型的 token 或墙钟仅用于工程回归。
 - **推广条件。** 离线阶段要求交接版本错配、越写集整合、恢复重复应用各为 0，隐藏反例全部被拒，并在过小任务上保有直接执行路径。满足这些条件可交付可选能力。要主张实际提速或改变默认路由，需另有同规格的真实模型配对数据，预登记最小有意义提升、成本上限和重复数，同时报告区间。当前项目维持零付费路线，因此默认值保持在已有证据支持的范围。
 
 ## 本次已核验
 
-远程 `HEAD`、`refs/heads/main` 与本地源码提交一致。在仓库现有构建产物上运行下列命令。第一条返回矩阵 16 项、`passed=true`、provider 请求 0；第二条从本地冻结证据目录重算 16 份记录，对照仓库公开摘要与历史重评分，输出 `RESULT: PASS`。两项均为基线检查。本方案中的新增交接、提示和对照组待开发验证。
+初稿基于已核对的远程源码快照。基线矩阵共有 16 项，装配通过，provider 请求为 0。基线报告从冻结证据重算 16 份记录，对照公开摘要和历史重评分，输出 `RESULT: PASS`。本次评审修订额外读取 D 组的 4 份父会话日志，每份都有 `run/finish`，`assistant/tool_calls` 中的委派发起、对应的 `tool/start`、建批及有效子结果均为 0。工具配置按 v1 协议推导。新增恢复和报告逻辑属于待实施方案。
 
 ```powershell
 node dist/scripts/eval-orchestrate.js --validate-only
-node dist/scripts/eval-orchestration-report.js --evidence-root D:/Agent/outputs/orchestration-four-arm-20261108/batch-01 --public-sample docs/samples/orchestration-four-arm-20261108.json
+node dist/scripts/eval-orchestration-report.js --evidence-root '<历史 batch-01 证据目录>' --public-sample docs/samples/orchestration-four-arm-20261108.json
 ```
 
 新检出先按仓库说明安装并执行 `pnpm build`。第二条命令需要历史原始证据目录，仓库内的公开摘要可用于核对汇总数据。实施变更后另跑 `pnpm check`、`pnpm lint`、`pnpm test` 及对应的离线演示。[仓库开发约定](https://github.com/BeforeLanding/mini-DSH/blob/384b5e5/AGENTS.md)
