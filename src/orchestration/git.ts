@@ -36,6 +36,16 @@ export async function headCommit(repository: string) {
 export async function treeOf(repository: string, revision: string) {
   return trimLine(await git(repository, ['rev-parse', `${revision}^{tree}`]))
 }
+export async function readCommit(repository: string, revision: string, options?: GitRunOptions) {
+  const args = ['--no-replace-objects', 'show', '-s', '--no-notes', '--no-show-signature', '--format=%H%x00%T%x00%P%x00%B', revision, '--']
+  const result = await runGit(repository, args, options)
+  if (result.status !== 'exited' || result.exitCode !== 0) throw new GitCommandError(args, result)
+  const [commit, tree, parents, message] = result.stdout.text.split('\0')
+  if (result.stdout.truncated || commit !== revision || !tree || parents === undefined || message === undefined) {
+    throw new Error(`cannot read exact Git commit ${revision}`)
+  }
+  return { commit, tree, parents: parents ? parents.split(' ') : [], message }
+}
 export async function statusPorcelain(repository: string) {
   const text = await git(repository, ['status', '--porcelain=v1', '--untracked-files=normal'])
   return text.split(/\r?\n/).filter(line => line.length > 0)

@@ -3,11 +3,12 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createLogRecordParser } from '../core/event-store.js'
 import {
-  changedFilesBetween, cherryPick, cherryPickAbort, cherryPickInProgress, findCommitByTrailer,
-  headCommit, resetHard, treeOf,
+  changedFilesBetween, cherryPickAbort, cherryPickInProgress, findCommitByTrailer,
+  readCommit, resetHard, treeOf,
 } from './git.js'
 import type { GitRunOptions } from './git.js'
-import { collectAndCommit, findScopeViolations } from './integrator.js'
+import { collectAndCommit, findScopeViolations, IntegrationHistoryError, verifyAppliedCommit } from './integrator.js'
+import type { FaultInjector } from './faults.js'
 import type { HumanRequestData, PlanInput } from './contracts.js'
 import type { OrchestrationStore } from './store.js'
 import { foldOrchestration } from './state.js'
@@ -47,27 +48,38 @@ export async function readSessionSummary(sessionDirectory: string, sessionId: st
   return { completed, ...(runStatus ? { runStatus } : {}), unknownToolResult, bashStarted }
 }
 
-// cherry-pick 进行到一半：先中止，回到 integration/started 的基线，再按 applied 记录重放。
+// 先在对象库验证完整链，再恢复已记账的提交。重新 cherry-pick 会改变提交身份。
 export async function recoverOpenIntegration(input: {
   store: OrchestrationStore
   manager: WorktreeManager
   state: OrchestrationState
   signal?: AbortSignal
+  faults?: FaultInjector
 }) {
   const integration = input.state.integration
   if (integration?.status !== 'started') return undefined
-  const opened = await input.manager.ensureIntegration(integration.baseCommit)
   const options: GitRunOptions = input.signal ? { signal: input.signal } : {}
-  if (await cherryPickInProgress(opened.path)) await cherryPickAbort(opened.path)
-  await resetHard(opened.path, integration.baseCommit)
-  for (const applied of integration.applied) {
-    const picked = await cherryPick(opened.path, applied.sourceCommit, options)
-    if (!picked.ok) {
-      await cherryPickAbort(opened.path)
-      throw new Error(`cannot replay integrated attempt ${applied.attemptId}; integration branch needs manual inspection`)
+  const { repository, rootId } = input.manager
+  let head: string, tree: string
+  let attemptId: string | undefined
+  try {
+    ({ commit: head, tree } = await readCommit(repository, integration.baseCommit, options))
+    for (const applied of integration.applied) {
+      attemptId = applied.attemptId
+      const actual = await readCommit(repository, applied.commit, options)
+      verifyAppliedCommit(actual, head, rootId, {
+        attemptId, subtaskId: input.state.attempts[attemptId]!.subtaskId, commit: applied.sourceCommit,
+      })
+      head = actual.commit
+      tree = actual.tree
     }
+  } catch (error) {
+    throw new IntegrationHistoryError(`cannot recover integration ${integration.integrationId}${attemptId ? ` attempt ${attemptId}` : ''}: ${(error as Error).message}`, { cause: error })
   }
-  const head = await headCommit(opened.path), tree = await treeOf(opened.path, head)
+  const opened = await input.manager.ensureIntegration(integration.baseCommit)
+  if (await cherryPickInProgress(opened.path)) await cherryPickAbort(opened.path)
+  await resetHard(opened.path, head)
+  await input.faults?.checkpoint('after-integration-restore')
   await input.store.append('integration/finished', { integrationId: integration.integrationId, head, tree })
   return { head, tree }
 }

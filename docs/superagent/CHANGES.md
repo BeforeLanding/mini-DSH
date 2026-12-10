@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：整合恢复（2026-12-10）
+
+`recovery.ts` 先从对象库验证周期基线及应用链，并保留每个已记账 SHA。发现异常时保留 worktree 和未关闭日志。`test/orchestration-recovery.test.ts` 覆盖第二次 cherry-pick 未记账、已恢复 HEAD 后再次崩溃，以及异常合并提交被拒。Git Bash 环境执行 `pnpm check`、`pnpm lint`、`pnpm test`，构建及语法检查通过，lint 无诊断，691 项通过、30 项按平台条件跳过。真实模型请求 0。
+
 ## ET-2b 编排夹具的反例产物与 weakRejected（2026-11-11）
 
 新增 `test/fixtures/orchestration/parallel-composite/weak/`（先去重再列名的 `report.mjs`，取自 batch-01 `01-parallel-composite_S_1`，import 路径改为本夹具布局）与 `single-repair/weak/`（`discount === 1` 被当成无折扣的 `cart.mjs`）。`materializeWeakFixture` 把反例覆盖在参考态上；`validateOrchestrationFixture` 新增 `weakRejected`（反例未通过且至少有一个任务以非 null 退出码失败，即验收器真的跑出读数）与 `weakFailedTasks`；`validateOfflineBatch` 在 `weakRejected` 为假时使矩阵校验失败，因此 `--validate-only` 会拒绝。

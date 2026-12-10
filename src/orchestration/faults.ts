@@ -11,6 +11,7 @@ export type FaultPoint =
   | 'after-attempt-finished'
   | 'after-integration-started'
   | 'after-cherry-pick'
+  | 'after-integration-restore'
   | 'before-verification'
   | 'after-verify-command'
 

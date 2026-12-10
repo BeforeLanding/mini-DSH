@@ -18,7 +18,7 @@ import { headCommit, repositoryRoot } from './git.js'
 import { attemptBranch, integrationBranchName, WorktreeManager } from './worktrees.js'
 import { runWorker } from './worker.js'
 import type { WorkerAssignment, WorkerOutcome } from './worker.js'
-import { applyAttempt, collectAndCommit, finishIntegration, openIntegration } from './integrator.js'
+import { applyAttempt, collectAndCommit, finishIntegration, IntegrationHistoryError, openIntegration } from './integrator.js'
 import { verifyIntegration } from './verifier.js'
 import { runPlanner } from './planner.js'
 import { ApprovalBroker } from './approval-broker.js'
@@ -825,7 +825,7 @@ export async function resumeOrchestrate(options: ResumeOptions): Promise<Orchest
             finalStatus = 'needs_human'
           } else {
             state = foldOrchestration(await store.read())
-            await recoverOpenIntegration({ store, manager, state, ...(options.signal ? { signal: options.signal } : {}) })
+            await recoverOpenIntegration({ store, manager, state, faults, signal })
             state = foldOrchestration(await store.read())
             const reconciled = await reconcileAttempts({
               store, manager, repository, rootId, plan: selectedPlan, state, retry: resolved.retry,
@@ -860,7 +860,7 @@ export async function resumeOrchestrate(options: ResumeOptions): Promise<Orchest
       progress(error.message)
     } else {
       failureDetail = formatError(error)
-      finalStatus = 'failed'
+      finalStatus = error instanceof IntegrationHistoryError ? 'needs_human' : 'failed'
     }
   } finally {
     stop?.close()

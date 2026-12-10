@@ -1,6 +1,6 @@
 # mini-DSH 多 Agent 编排开发文档（Super Agent 方向）
 
-- **状态：设计稿，尚未实现。** 本文所有"拟实现""延后"能力在 main 上都不存在；不得据此宣称功能完成。
+- **状态：M0–M4 已合入 main。** 本文保留 v0.2.0 基线的设计与里程碑。后续修订以标注的契约、[任务](TASKS.md)和[验收证据](CHANGES.md)为准。
 - **日期：** 2026-11-06
 - **基线：** `main` = `origin/main` = `91de4682dd6aabaec5911a6dbab9e91a0847d4e5`（PR #24 合并，v0.2.0），工作区 `D:\Agent\mini-DSH-execution`，调研时无未提交改动。
 - **范围：** 代码调研、架构设计与开发计划。未修改业务代码，未执行付费模型评测，未提交或推送。
@@ -895,10 +895,12 @@ async chat(request) {
 | `attempt/started` 后、worktree 未建或会话未记 | 目录可能存在或不存在 | 标记 `interrupted`，`unknownSideEffects = false`（模型尚未调用工具）；允许自动新建 attempt 一次 |
 | 会话运行中崩溃 | 会话日志有未收尾工具 | 用现有 `restore` 只读打开（会把已开始的工具补为 `unknown`）；有 `unknown` 或已开始的 Bash → `interrupted` + `unknownSideEffects = true` → `human.request(unknown_side_effects)`；否则 `interrupted` 可经人工或配置重试 |
 | run 已完成、结果未记（外部副作用已完成但结果未落盘） | 会话 `run/finish` 为 completed；worktree 有改动或已有带 trailer 的提交 | **不重跑**：从会话与 worktree 重新收集结果；已有带 trailer 的提交则直接采用 |
-| 结果已记、父任务未确认（未整合） | `attempt/finished`，无 `integration/applied` | 整合是确定性的：重放整合流程，按 trailer 跳过已应用的提交 |
-| cherry-pick 进行到一半 | integration worktree 处于 cherry-pick 状态 | `cherry-pick --abort`，回到 `integration/started` 记录的基线后重放 |
+| 结果已记、应用未记 | `attempt/finished`，无 `integration/applied` | 仅以日志承认应用，撤回 Git 中未记账的尾部后再应用该候选 |
+| 整合周期未关闭 | 有 `integration/started`，无 `integration/finished` | 先验证 Git 对象和已记录链，随后将受管 worktree 恢复到最后一个已记账提交，空链回到周期基线 |
 | 验收已跑、未记 | 无 `verification/finished` | 重新运行验收（只在整合 worktree 内）；旧日志不复用 |
 | 预留已记、未结算 | `budget/reserved` 无结清 | `budget/unknown(cause=crash)`，需人工确认后继续派发 |
+
+恢复从 `integration/started.baseCommit` 出发，按日志顺序只读核验每个应用提交。每个提交须恰有一个父提交，且直接承接波次基线或上一条应用记录。提交正文须匹配该根任务、attempt、子任务及 `cherry-pick -x` 的来源。验证失败时保留现场和可恢复的日志，返回需检查的周期及 attempt。验证通过后才挂载 worktree、必要时中止尚未结束的 cherry-pick，并恢复到已记账 SHA。落盘 `integration/finished` 前再次崩溃时，按同一条链恢复。
 
 承诺边界：恢复不重复编辑（新的执行总在新 worktree）、不重复启动已确认的 attempt、不复用版本过期的验收证据。**不承诺任意外部副作用 exactly-once**：已开始的 Bash 若有仓库外影响，只能由人核实。
 
@@ -941,7 +943,7 @@ async function resume(rootId: string, options: ResumeOptions) {
     if (session?.runStatus === 'completed' || committed) await collectAndCommit(attempt, session)   // 采用结果，不重跑
     else await store.append('attempt/finished', { attemptId: attempt.id, outcome: 'interrupted', unknownSideEffects: hasUnknown(session) || bashStarted(session) })
   }
-  if (state.integration?.inProgress) await integrator.resetTo(state.integration.base)
+  if (state.integration?.inProgress) await recoverOpenIntegration(state) // 先验证已记账提交链，再恢复到最后一条应用记录
   return runRoot(contextFrom(state))   // needsAttempt 对 interrupted+unknown 的子任务返回 human.request，而非新 attempt
 }
 ```

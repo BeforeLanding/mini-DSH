@@ -2,11 +2,31 @@ import { randomUUID } from 'node:crypto'
 import {
   cherryPick, cherryPickAbort, commitAll, headCommit, resetSoft, stageAll, stagedChangedFiles, treeOf, unmergedFiles,
 } from './git.js'
-import type { GitRunOptions } from './git.js'
+import type { GitRunOptions, readCommit } from './git.js'
 import type { FaultInjector } from './faults.js'
 import type { OrchestrationStore } from './store.js'
 import type { WorktreeManager } from './worktrees.js'
 
+export class IntegrationHistoryError extends Error {}
+
+export function verifyAppliedCommit(
+  commit: Awaited<ReturnType<typeof readCommit>>,
+  parent: string,
+  rootId: string,
+  attempt: IntegrationAttempt,
+) {
+  const lines = commit.message.split(/\r?\n/)
+  const trailers = { Root: rootId, Attempt: attempt.attemptId, Subtask: attempt.subtaskId }
+  const matches = Object.entries(trailers).every(([key, value]) => {
+    const prefix = `Mini-DSH-${key}:`
+    const matching = lines.filter(line => line.startsWith(prefix))
+    return matching.length === 1 && matching[0] === `${prefix} ${value}`
+  })
+  if (commit.parents.length !== 1 || commit.parents[0] !== parent || !matches ||
+    !lines.includes(`(cherry picked from commit ${attempt.commit})`)) {
+    throw new Error(`Git commit ${commit.commit} does not match the recorded parent or attempt provenance`)
+  }
+}
 export const normalizePath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '')
 const comparable = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
 // 写集条目要么是文件（精确匹配），要么是以 / 结尾的目录前缀。目录前缀不包含自身以下的词法捷径：
@@ -78,7 +98,7 @@ export async function applyAttempt(input: ApplyIntegrationInput) {
     return { status: 'conflict' as const, conflict: { attemptId: input.attempt.attemptId, files } }
   }
   // 崩溃点位于 cherry-pick 成功之后、applied 事件落盘之前：整合分支已有提交，日志不知道。
-  // 恢复时从 integration/started 的基线重放 applied 记录，再重新应用未记录的 attempt。
+  // 恢复时保留已记账的提交，只重新应用缺少 applied 记录的候选。
   await input.faults?.checkpoint('after-cherry-pick')
   const commit = await headCommit(input.path)
   await input.store.append('integration/applied', {

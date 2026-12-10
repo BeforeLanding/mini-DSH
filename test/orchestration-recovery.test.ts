@@ -4,9 +4,9 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { ChatRequest, ChatResponse, ToolCall } from '../src/core/contracts.js'
-import { commitAll, git, headCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
+import { commitAll, git, headCommit, readCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
 import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
-import { crashAt } from '../src/orchestration/faults.js'
+import { crashAt, SimulatedCrash } from '../src/orchestration/faults.js'
 import { loadOrchestration } from '../src/orchestration/inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
 
@@ -103,6 +103,66 @@ test('a crash after cherry-pick replays the integration from its recorded base',
   assert.equal(state.state.integrations[0]?.status, 'finished')
   assert.deepEqual(state.state.integrations[1]?.applied.map(item => state.state.attempts[item.attemptId]?.subtaskId), ['st-1'])
   assert.equal(state.state.verifications[0]?.exitCode, 0)
+})
+
+async function crashDuringSecondPick(t: import('node:test').TestContext) {
+  const { repo, baseDirectory } = await repository(t)
+  const calls = { count: 0 }
+  const adapter = scripted(calls)
+  let picks = 0
+  const crashed = await orchestrate({
+    ...runOptions(repo, baseDirectory, adapter, pair),
+    faults: { checkpoint(point) { if (point === 'after-cherry-pick' && ++picks === 2) throw new SimulatedCrash(point) } },
+  })
+  const { state } = await loadOrchestration(crashed.directory)
+  assert.equal(state.integration?.status, 'started')
+  assert.equal(state.integration.applied.length, 1)
+  return { repo, calls, crashed, integration: state.integration, options: { ...resumeOptions(baseDirectory, adapter), rootId: crashed.rootId } }
+}
+
+test('recovery retains the recorded SHA and removes an unrecorded pick, including after a second crash', async t => {
+  const { calls, crashed, integration, options } = await crashDuringSecondPick(t)
+  const worktree = path.join(crashed.directory, 'worktrees', 'integration')
+  const recorded = integration.applied[0]!
+  const callsAtCrash = calls.count
+  assert.notEqual(await headCommit(worktree), recorded.commit)
+  await fs.access(path.join(worktree, 'src', 'b.txt'))
+
+  const interrupted = await resumeOrchestrate({ ...options, faults: crashAt('after-integration-restore') })
+  assert.match(interrupted.error!, /after-integration-restore/)
+  assert.equal(await headCommit(worktree), recorded.commit)
+  await assert.rejects(fs.access(path.join(worktree, 'src', 'b.txt')), { code: 'ENOENT' })
+  assert.equal((await loadOrchestration(crashed.directory)).state.integration?.status, 'started')
+
+  const resumed = await resumeOrchestrate(options)
+  assert.equal(resumed.status, 'completed', resumed.error)
+  assert.equal(calls.count, callsAtCrash)
+  const { state } = await loadOrchestration(resumed.directory)
+  assert.equal(state.integrations[0]?.head, recorded.commit)
+  assert.deepEqual(state.integrations[0]?.applied, [recorded])
+  assert.equal(state.integrations[1]?.applied.length, 1)
+})
+
+test('a recorded merge commit blocks recovery before touching the integration worktree', async t => {
+  const { repo, crashed, integration, options } = await crashDuringSecondPick(t)
+  const worktree = path.join(crashed.directory, 'worktrees', 'integration')
+  const previousHead = await headCommit(worktree)
+  const recorded = integration.applied[0]!
+  const commit = await readCommit(repo, recorded.commit)
+  const merge = (await git(repo, [
+    '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', 'commit-tree', commit.tree,
+    '-p', integration.baseCommit, '-p', recorded.sourceCommit, '-m', commit.message,
+  ])).trim()
+  const log = path.join(crashed.directory, 'orchestration.jsonl')
+  const contents = await fs.readFile(log, 'utf8')
+  await fs.writeFile(log, contents.replace(`"commit":"${recorded.commit}"`, `"commit":"${merge}"`))
+
+  const blocked = await resumeOrchestrate(options)
+  assert.equal(blocked.status, 'needs_human', blocked.error)
+  assert.ok(blocked.error?.includes(recorded.attemptId))
+  assert.equal(await headCommit(worktree), previousHead)
+  assert.equal((await loadOrchestration(crashed.directory)).state.integration?.status, 'started')
+  assert.equal(await fs.readFile(log, 'utf8'), contents.replace(`"commit":"${recorded.commit}"`, `"commit":"${merge}"`))
 })
 
 test('a planned attempt is started in place after a crash before attempt/started', async t => {
