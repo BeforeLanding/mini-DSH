@@ -4,15 +4,28 @@ import os from 'node:os'
 import path from 'node:path'
 import type { ChatRequest, ChatResponse } from '../src/core/contracts.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
+import { crashAt } from '../src/orchestration/faults.js'
 import { commitAll, git, headCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
 import { loadOrchestration } from '../src/orchestration/inspect.js'
-import { orchestrate } from '../src/orchestration/orchestrator.js'
+import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
 import { validatePlan } from '../src/orchestration/plan.js'
 
 export const offlineControlsProtocol = 'orchestration-offline-controls-v1'
 type ControlEvidence = Record<string, unknown>
 interface ControlCase { id: string; run(directory: string): Promise<ControlEvidence> }
 type ControlResult = { id: string } & ({ passed: true; evidence: ControlEvidence } | { passed: false; error: string })
+const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110, source: 'provider' as const, uncertain: false }
+const writeResponse = (file: string, content: string): ChatResponse => ({
+  usage, toolCalls: [{ id: 'write', name: 'write_file', arguments: { path: file, content } }],
+})
+const workerReport = (summary: string): ChatResponse => ({
+  usage, content: ['```json', JSON.stringify({ status: 'done', summary }), '```'].join('\n'),
+})
+const assignment = (request: ChatRequest) => {
+  const message = request.messages?.find(message => message.role === 'user')
+  assert.equal(typeof message?.content, 'string')
+  return message!.content as string
+}
 
 function scripted(chat: (request: ChatRequest) => ChatResponse | Promise<ChatResponse>) {
   let requests = 0
@@ -73,8 +86,80 @@ async function overlapControl(directory: string) {
   return { orderedWaves: control.decision.waves, rejectedBeforeDispatch: true, startedAttempts: 0, scriptedRequests: 0 }
 }
 
+async function conflictControl(directory: string) {
+  const repository = path.join(directory, 'repo')
+  const baseDirectory = path.join(directory, 'orchestrations')
+  const publicCheck = [
+    "import assert from 'node:assert/strict'",
+    "import { readFileSync } from 'node:fs'",
+    "assert.equal(readFileSync('registry', 'utf8'), 'owner\\n')",
+  ].join('\n')
+  await writeFiles(repository, { 'check.mjs': publicCheck })
+  const base = await initializeRepository(repository)
+  const plan: PlanInput = {
+    version: 1, rationale: 'One path is a file and the other is a descendant path.',
+    subtasks: [
+      { id: 'st-1', title: 'Create registry', objective: 'Write owner to registry.', writeSet: ['registry'], acceptance: { commands: ['node check.mjs'] } },
+      { id: 'st-2', title: 'Register worker', objective: 'Write worker to registry/worker.txt or to aliases/worker.txt if registry is a file.',
+        writeSet: ['registry/worker.txt', 'aliases/worker.txt'], acceptance: { commands: ['node check.mjs'] } },
+    ],
+  }
+  let rerunWrites = 0
+  let rerunPrompt = ''
+  const adapter = scripted(request => {
+    if (request.messages?.some(message => message.role === 'tool')) return workerReport('Wrote the registry entry.')
+    const text = assignment(request)
+    if (text.includes('Subtask st-1:')) return writeResponse('registry', 'owner\n')
+    assert.ok(text.includes('Subtask st-2:'))
+    if (text.includes('Conflict rerun:')) {
+      rerunWrites++
+      rerunPrompt = text
+      return writeResponse('aliases/worker.txt', 'worker\n')
+    }
+    return writeResponse('registry/worker.txt', 'worker\n')
+  })
+  const crashed = await orchestrate({
+    repository, goal: 'Record the owner and a worker without replacing the owner registry.',
+    baseDirectory, plan, adapter, decide: async request => request.kind === 'conflict' ? 'rerun-serially' : undefined,
+    faults: crashAt('after-conflict-rerun-decision'),
+  })
+  const before = await loadOrchestration(crashed.directory)
+  assert.match(crashed.error ?? '', /after-conflict-rerun-decision/)
+  assert.deepEqual(before.state.decision?.waves, [['st-1', 'st-2']])
+  const conflict = before.state.integration?.conflicts[0]
+  const upstream = before.state.integration?.applied[0]
+  assert.ok(conflict && upstream, 'expected a recorded Git conflict and one applied commit')
+  assert.equal(Object.values(before.state.human)[0]?.response?.choice, 'rerun-serially')
+  assert.equal(before.state.attemptOrder.length, 2)
+
+  const resume = { rootId: crashed.rootId, baseDirectory, adapter }
+  const recovered = await resumeOrchestrate(resume)
+  assert.equal(recovered.status, 'completed', recovered.error)
+  const { state } = await loadOrchestration(recovered.directory)
+  const reruns = Object.values(state.attempts).filter(attempt => attempt.epoch > 1)
+  assert.equal(reruns.length, 1)
+  assert.equal(reruns[0]?.baseCommit, upstream.commit)
+  assert.ok(rerunPrompt.includes(`"rejectedAttemptId": "${conflict.attemptId}"`))
+  assert.ok(rerunPrompt.includes(`"appliedCommit": "${upstream.commit}"`))
+  assert.equal(state.integrations.flatMap(item => item.conflicts).length, 1)
+  assert.deepEqual(state.integrations.flatMap(item => item.applied.map(applied => applied.attemptId)), [upstream.attemptId, reruns[0]?.attemptId])
+  const callsAfterRecovery = adapter.requests()
+  assert.equal((await resumeOrchestrate(resume)).status, 'completed')
+  assert.equal(adapter.requests(), callsAfterRecovery)
+  assert.equal(rerunWrites, 1)
+  assert.ok(state.verifications.length > 0 && state.verifications.every(item => item.exitCode === 0))
+  const integrated = path.join(recovered.directory, 'worktrees', 'integration')
+  assert.equal(await fs.readFile(path.join(integrated, 'registry'), 'utf8'), 'owner\n')
+  assert.equal(await fs.readFile(path.join(integrated, 'aliases/worker.txt'), 'utf8'), 'worker\n')
+  assert.ok((await fs.stat(path.join(integrated, 'registry'))).isFile())
+  assert.equal(await headCommit(repository), base)
+  assert.deepEqual(await statusPorcelain(repository), [])
+  return { conflicts: 1, rerunAttempts: reruns.length, rerunWrites, originalIntegrated: false, publicPassed: true, hiddenPassed: true }
+}
+
 const cases: readonly ControlCase[] = [
   { id: 'overlapping-write-set', run: overlapControl },
+  { id: 'git-conflict-recovery', run: conflictControl },
 ]
 
 // This protocol uses only scripted adapters and disposable case directories.

@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：离线 Git 冲突恢复（2026-12-11）
+
+脚本用不相交写集制造真实文件/目录冲突，并在批准重跑后注入崩溃。普通 `resume` 以已应用提交为基线补派一次，重复恢复复用结果。公开验收和宿主对备用条目的隐藏断言均通过。Git Bash 的 `pnpm check`、`pnpm lint`、编排离线对照、端到端与停止语义共 21 项定向测试通过。真实模型请求 0。
+
 ## 协作加固：离线协议与写集重叠（2026-12-11）
 
 新增 `--offline-controls` 与 `orchestration-offline-controls-v1`。同一注册文件在显式依赖下分为两波，独立同波次的计划由编排拒绝，未启动 attempt。Git Bash 的 `pnpm check`、`pnpm lint` 以及 `orchestration-controls.test.ts`、`eval-orchestrate.test.ts` 共 6 项定向测试通过，真实模型请求 0。

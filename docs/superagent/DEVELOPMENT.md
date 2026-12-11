@@ -1227,6 +1227,8 @@ mini-dsh orchestrate cleanup <rootId>
 
 写集重叠对照将同一注册文件分给两个子任务。明确依赖时计划被分为两波次，独立同波次时实际编排在启动 attempt 前拒绝。
 
+Git 冲突对照使用不相交的文件与其后代路径通过计划校验。实际 cherry-pick 发生文件/目录冲突，已批准的串行重跑在决策落盘后注入崩溃。普通 `resume` 补派一次，重复恢复复用结果。外部断言核对最终注册文件及备用条目。
+
 #### 历史批次的委派观测
 
 `eval-orchestration-report` 按冻结 manifest 的 `runOrder` 与 `run.json.runId` 对齐，再核对唯一父会话目录及 `session/start.meta` 中的评测来源和运行标识。v1 的 D 组配置按协议推导，R 与 R-serial 没有同类父会话。报告分开给出计划分母、日志完整分母及有发起的运行数。
