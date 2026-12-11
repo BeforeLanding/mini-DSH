@@ -21,7 +21,7 @@
 - **main 功能撤回验收已通过（v0.2.0 时点；M0 之后 `src/` 已新增只读委派，下列比对不再适用）。** `src/` 与 PR #7 第一父提交 `a5d9191` 一致；构建和 202 文件语法检查、232 文件 lint 通过；正常用户环境完整回归 546 项：516 pass、0 fail、30 平台条件 skipped。公开样例复算、编程夹具及组件基准通过。命令与边界见 [PORT-1 证据](docs/context-budget/CHANGES.md#port-1-main-撤回记忆与只读协作2026-10-30)。
 - **v0.3.1 发布前基线的 CI 证据。** [CI 43438729288](https://github.com/BeforeLanding/mini-DSH/actions/runs/43438729288) 对应 PR #40 合并后的 `20becba`。Ubuntu/Windows × Node 22/24、Linux isolation、Ubuntu package-install 六个必需 job 全部 success，SWE PoC 按配置 skipped。
 - **README 首屏是 34 秒演示短片（2026-11-18）。** 画面由离线演示的真实输出逐帧渲染，使用预设模型响应，不调用付费 API；首帧即项目名封面。视频以 GitHub 附件形式嵌入，文件不进仓库。原先的预算续跑动图已删除，[`scripts/demo-resume.tape`](scripts/demo-resume.tape) 仍可重新生成它。架构图由矢量源 [architecture.svg](docs/images/architecture.svg) 导出。
-- **v0.3.2 发布版本。** 包含协作加固步骤 1–4。安装包包含恢复、交接、inspect 和只读委派改进，评测工具随源码提供。tarball、`SHA256SUMS` 与变更说明见 [GitHub Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2)。
+- **v0.3.2 已发布（2026-12-11）。** 标签指向 `main` 上的发布提交 `cd5964d`，包含协作加固步骤 1–4。六项必需 CI 检查全部通过。已从公开 Release 重新下载 tarball 与 `SHA256SUMS`，两个附件的 SHA-256 均与本地发布产物一致，下载包也通过清单校验。batch-01 冻结证据 1,340 个文件的 SHA-256 逐一一致，真实模型请求与付费均为 0。[GitHub Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2) · [发布 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/48760835972) · [验收与摘要明细](docs/superagent/CHANGES.md#v032-发布验收2026-12-11)
 
 ## 阻塞
 

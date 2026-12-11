@@ -2,12 +2,20 @@
 
 ## v0.3.2 发布验收（2026-12-11）
 
-步骤 1–4 的基线为 `9aafec3`，加上 Windows 离线对照诊断与临时路径修复 `42f5584`。版本提交同步当前发布文档。
+步骤 1–4 的基线为 `9aafec3`，加上 Windows 离线对照诊断与临时路径修复 `42f5584`。`v0.3.2` 已于 2026-12-11 发布，远程标签指向 `main` 的发布提交 `cd5964d9338641b80804cff4fedfbeb8d26bfcf2`。[GitHub Release 与变更说明](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2)
 
+- 发布提交的六项必需 CI 检查全部通过，包括 Ubuntu 和 Windows 上的 Node 22/24 回归、Ubuntu 隔离测试和仓库外安装。可选 SWE-bench PoC 按配置跳过。[发布 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/48760835972)
 - Windows、Node 26.13.1、pnpm 11.22.0 下，`pnpm check` 检查 278 个 JavaScript 文件，`pnpm lint` 检查 310 个文件。完整离线测试共 730 项，700 通过、0 失败、30 跳过（平台条件）。
 - `eval-orchestrate --offline-controls` 五项工程对照全部通过，`--validate-only` 校验原协议的 16 次运行计划。两条命令的真实模型请求数均为 0。
-- `eval-orchestration-report --evidence-root <batch-01> --public-sample docs/samples/orchestration-four-arm-20261108.json` 复算通过。S、D、R、R-serial 交付数为 2/4、2/4、4/4、4/4。D 组父会话日志完整 4/4、发起 0/4。冻结目录 1,340 个文件逐一比对 SHA-256，仓库内公开样本和历史重评分夹具也通过 Git 差异检查。
-- `pnpm pack` 产出 186 个文件的运行时包。用 `pnpm add --offline --ignore-scripts <tarball>` 安装到仓库外的含空格目录，验证版本、帮助、配置、离线 demo、会话 inspect 与编排 list/inspect。GitHub Release 提供变更说明、同一 tarball 和 `SHA256SUMS`。
+- `eval-orchestration-report --evidence-root <batch-01> --public-sample docs/samples/orchestration-four-arm-20261108.json` 复算通过。S、D、R、R-serial 交付数为 2/4、2/4、4/4、4/4。D 组父会话日志完整 4/4、发起 0/4。发布后复核确认冻结目录 1,340 个文件的 SHA-256 与发布前逐一一致，仓库内公开样本和历史重评分夹具与 `v0.3.2` 标签无差异。真实模型请求与付费均为 0。
+- `pnpm pack` 产出 186 个文件的运行时包。用 `pnpm add --offline --ignore-scripts <tarball>` 安装到仓库外的含空格目录，验证版本、帮助、配置、离线 demo、会话 inspect 与编排 list/inspect。
+
+从公开 Release 重新下载两个附件，计算所得 SHA-256 与本地发布产物一致，下载 tarball 的摘要也与下载清单中的条目一致。
+
+| 附件 | SHA-256 |
+| --- | --- |
+| [beforelanding-mini-dsh-0.3.2.tgz](https://github.com/BeforeLanding/mini-DSH/releases/download/v0.3.2/beforelanding-mini-dsh-0.3.2.tgz) | `bcbf11167a12385ff4ed5709b43e5881c9548a6a500b0643bb5e112cd33b56b4` |
+| [SHA256SUMS](https://github.com/BeforeLanding/mini-DSH/releases/download/v0.3.2/SHA256SUMS) | `fb761b7da92f65c5ec8d1065dd7d3ba7b3dae772be24ff5d82a909638f2a6a8f` |
 
 ## 协作加固：离线对照失败诊断（2026-12-11）
 
