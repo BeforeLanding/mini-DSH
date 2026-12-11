@@ -594,7 +594,7 @@ export interface OrchestrationEvent<K extends keyof OrchEventData = keyof OrchEv
 | `attempt/started` | worktree 路径、分支名、会话目录 | **创建 worktree 之前**（写前） |
 | `attempt/session` | sessionId | 会话创建并 attach store 之后 |
 | `attempt/finished` | 分类、run 状态、commit、tree、changedFiles、scopeViolations、resultRef | 宿主提交与收集之后 |
-| `attempt/late` | 迟到结果摘要 | 结果到达但 attempt 已终结 |
+| `attempt/late` | 迟到结果摘要 | 状态机预留，当前同步 worker 池不发出 |
 | `budget/reserved` | reservationId、attemptId 或 planner、purpose、reserve | **调用 provider 之前**（写前） |
 | `budget/settled` | reservationId、usage（含 source、cacheRead）、overrun | provider 返回后 |
 | `budget/released` | reservationId | 未派发即取消 |
@@ -751,7 +751,7 @@ export class ApprovalBroker {
 | 路由 | `task.*` 按 `attemptId` 路由到唯一 worker；`human.*` 按 `requestId`；`input.followup`（阶段 C）按订阅的 `rootId` |
 | 重复投递 | 状态折叠以 `idempotencyKey` 去重：`result:<attemptId>:<epoch>`、`failure:<attemptId>:<epoch>`、`human:<kind>:<scope>`、`event:<source>:<externalId>`；同键第二次出现只记录、不生效 |
 | 结果过期 | 结果的 `baseCommit` 与当前计划的该子任务基线不符（例如重规划后），标记 `stale`，不整合 |
-| 取消后迟到 | attempt 已为 `cancelled`/`interrupted` 时到达的结果写 `attempt/late`，不进入整合，worktree 保留 |
+| 取消后迟到（协议预留） | attempt 已为 `cancelled`/`interrupted` 时到达的结果可记为 `attempt/late`，不进入整合；当前同步 worker 池无此事件写入 |
 | 人工答复迟到 | `human/resolved` 对应的请求已因超时或取消关闭时，只记录 |
 
 ### 6.2 上下文选择
@@ -764,7 +764,7 @@ export class ApprovalBroker {
 
 批准串行重跑时，任务消息附带被拒 attempt、原提交、冲突文件、批准请求、当前基线，以及冲突发生前已应用且路径重叠的候选提交。路径存在文件与目录冲突时，使用原候选改动路径补充判断。候选应用提交须属于重跑基线，这些记录独立于计划依赖。
 
-worker 的初始输入（`task.assign` 渲染）只包含：根目标原文（≤ 4 KiB）、本子任务规格、`sharedNotes`、依赖子任务的 commit、changedFiles 与摘要（每项 ≤ 1 KiB）。项目规则由 worktree 内的 `AGENTS.md` 经现有 `project-context` 插件加载。
+worker 的任务消息还包含根目标、本子任务标题和目标，以及检出的 `baseCommit`。项目规则由 worktree 内的 `AGENTS.md` 经 `project-context` 插件加载。
 
 不广播：其他 worker 的历史、planner 的历史、其他子任务的未整合改动。需要更多信息时，worker 自己用读工具读取其 worktree（依赖子任务的改动已在其基线中）。
 

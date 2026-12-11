@@ -21,7 +21,7 @@
 - **main 功能撤回验收已通过（v0.2.0 时点；M0 之后 `src/` 已新增只读委派，下列比对不再适用）。** `src/` 与 PR #7 第一父提交 `a5d9191` 一致；构建和 202 文件语法检查、232 文件 lint 通过；正常用户环境完整回归 546 项：516 pass、0 fail、30 平台条件 skipped。公开样例复算、编程夹具及组件基准通过。命令与边界见 [PORT-1 证据](docs/context-budget/CHANGES.md#port-1-main-撤回记忆与只读协作2026-10-30)。
 - **v0.3.1 发布前基线的 CI 证据。** [CI 43438729288](https://github.com/BeforeLanding/mini-DSH/actions/runs/43438729288) 对应 PR #40 合并后的 `20becba`。Ubuntu/Windows × Node 22/24、Linux isolation、Ubuntu package-install 六个必需 job 全部 success，SWE PoC 按配置 skipped。
 - **README 首屏是 34 秒演示短片（2026-11-18）。** 画面由离线演示的真实输出逐帧渲染，使用预设模型响应，不调用付费 API；首帧即项目名封面。视频以 GitHub 附件形式嵌入，文件不进仓库。原先的预算续跑动图已删除，[`scripts/demo-resume.tape`](scripts/demo-resume.tape) 仍可重新生成它。架构图由矢量源 [architecture.svg](docs/images/architecture.svg) 导出。
-- **v0.3.1 已发布（2026-11-23）。** 补丁版本：编排根任务校验允许 `fixReserveTokens` 为 0，与预算解析一致；另含评测可信度工具（`pnpm eval:regrade`、`pnpm eval:report-orchestration`，不进入安装包）。标签 `v0.3.1` 指向版本发布 PR 的合并提交，[GitHub Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.1) 附 tarball 与 `SHA256SUMS`。v0.3.0（2026-11-08，多 Agent 编排 M1–M4 离线部分与可选只读委派）、v0.2.0、v0.1.1、v0.1.0 的 Release 保留。仅通过 GitHub Release 分发，不发布到 npm。
+- **v0.3.2 发布版本。** 包含协作加固步骤 1–4。安装包包含恢复、交接、inspect 和只读委派改进，评测工具随源码提供。tarball、`SHA256SUMS` 与变更说明见 [GitHub Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2)。
 
 ## 阻塞
 
@@ -31,7 +31,7 @@
 
 ## 下一步
 
-1. 以 [v0.3.1 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.1) 交付；发布验收见 [superagent/CHANGES](docs/superagent/CHANGES.md#v031-发布2026-11-23)。后续再有代码变化时重新验收并另发版本，不继续复用旧绿灯。
+1. 以 [v0.3.2 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2) 交付，验收记录见 [superagent/CHANGES](docs/superagent/CHANGES.md#v032-发布验收2026-12-11)。
 2. 核对本地简历锚点与五题问答；个人实际贡献和 AI 辅助范围由本人确认，不根据 Git 作者名代作身份判断。
 3. 完整讲解视频待用户安排录制。以下三项已决定不做（2026-11-23）：npm 发布（保持 `private: true`，仅以 GitHub Release 分发）；四臂编排第二批付费评测；项目记忆合入 main（`feat/memory-team-eval-v2` 已删除）。
 4. 多 Agent 编排 M0–M4 的离线部分已经由 PR #26–#30 依次合入 main（2026-11-08）：组合夹具、单/并行/崩溃演示、四臂离线装配与 `--validate-only`。随 v0.3.0 发布。验收证据见 [docs/superagent/CHANGES.md](docs/superagent/CHANGES.md)。四臂第一批结果见[结果页](docs/superagent/RESULTS-20261108.md)；第二批不再执行（2026-11-23 决定），第一批的结论与混杂因素按原样保留。
