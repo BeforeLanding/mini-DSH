@@ -1,12 +1,15 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createLogRecordParser, isRecord } from './event-store.js'
+import { DelegationObservationCollector } from './delegation-observation.js'
+import type { DelegationObservation } from './delegation-observation.js'
 import { TokenObservationCollector } from './token-calibration.js'
 import type { TokenErrorSummary } from './token-calibration.js'
 import type { SessionEvent } from './contracts.js'
 
 export interface InspectWarning { code: 'truncated_tail' | 'corrupt_json' | 'unknown_event_type' | 'invalid_record' | 'invalid_utf8' | 'changed_during_read' | 'read_error' | 'missing_session_start'; line: number; byteOffset: number; message: string }
 export interface InspectReport {
+  delegation?: DelegationObservation & { matchesEvidenceRun?: boolean }
   coordination?: { groups: { id: string; requests: number; tools: number; settledTokens: number; outstandingTokens: number; usageUnknown: number; deadline: number; overrun: boolean }[]; children: { id: string; sessionId?: string; role: string; status: string }[] }
   tree?: boolean
   version: 2
@@ -36,7 +39,7 @@ function warning(error: unknown, line: number, byteOffset: number): InspectWarni
   return { code, line, byteOffset, message: code === 'corrupt_json' ? 'Invalid JSON record' : 'Invalid event envelope, payload, or event sequence' }
 }
 
-export async function inspectSession(file: string, options: { trace?: boolean; tree?: boolean } = {}): Promise<InspectReport> {
+export async function inspectSession(file: string, options: { trace?: boolean; tree?: boolean; delegation?: { evidenceRunId?: string } } = {}): Promise<InspectReport> {
   const before = await stat(file)
   if (!before.isFile()) throw new Error('inspect path must be a JSONL file')
   const report: InspectReport = {
@@ -69,6 +72,9 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
     report.integrity.warnings.push({ code, line, byteOffset, message })
   }
   const tokenCollector = new TokenObservationCollector()
+  const delegation = options.delegation ? new DelegationObservationCollector() : undefined
+  const expectedRunId = options.delegation?.evidenceRunId
+  let matchesEvidenceRun = false
   function accept(event: SessionEvent) {
     tokenCollector.observe(event)
     report.integrity.confirmedEvents++
@@ -117,7 +123,11 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
       }
       case 'delegation/child-finish': report.coordination!.children.find(child => child.id === event.data.delegationId)!.status = event.data.status; break
       case 'session/start':
-        if (report.session.id === null) { report.session.id = event.sessionId; report.session.startedAt = event.at }
+        if (report.session.id === null) {
+          report.session.id = event.sessionId
+          report.session.startedAt = event.at
+          matchesEvidenceRun = event.data.meta.source === 'eval-orchestrate' && event.data.meta.runId === expectedRunId
+        }
         break
       case 'session/reset':
         report.session.resets++
@@ -194,6 +204,7 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
         if (event.data.previewTruncated) report.mechanisms.previewTruncations++
         break
     }
+    delegation?.observe(event)
   }
   function completeLine(line: string) {
     lineNumber++
@@ -253,6 +264,7 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
   }
   for (const [requestId, runId] of projections) if (!requests.has(requestId) && finishedRuns.has(runId)) report.requests.preparedUnsent++
   report.tokenError = tokenCollector.summary()
+  if (delegation) report.delegation = { ...delegation.summary(), ...(expectedRunId === undefined ? {} : { matchesEvidenceRun }) }
   return report
 }
 

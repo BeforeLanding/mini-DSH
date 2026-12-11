@@ -6,6 +6,8 @@ import { regradeAll, regradeRoot } from './eval-regrade.js'
 import type { RegradeGrade } from './eval-regrade.js'
 import { orchestrationRecords, parseRunId, summarizeTrials, trialKey } from './eval-trials.js'
 import type { ArmTrials, OrchestrationRunLike, PlannedTrial } from './eval-trials.js'
+import { formatBatchDelegation, observeBatchDelegation } from './eval-delegation-observation.js'
+import type { BatchDelegationObservation } from './eval-delegation-observation.js'
 
 // 零付费的端到端报告：从一个历史证据目录（冻结 manifest + 原始 run 记录）出发，重算交付率、可评分成功率和覆盖，
 // 与原报告、公开样例交叉核对，并附上历史重评分。只读证据目录，不调用任何模型。
@@ -20,6 +22,7 @@ export interface OrchestrationReport {
   plannedRuns: number
   executedRuns: number
   arms: ArmTrials[]
+  delegation: BatchDelegationObservation
   regrade: { case: string; passed: boolean; reason: string; grade: RegradeGrade }[]
   caveats: string[]
   scope: string
@@ -57,9 +60,19 @@ export async function buildOrchestrationReport(evidenceRoot: string, options: Re
   const runsDirectory = path.join(evidenceRoot, 'runs')
   const runDirectories = (await fs.readdir(runsDirectory, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
   const runs: OrchestrationRunLike[] = []
+  const runPaths = new Map<string, string[]>()
   const unreadable: string[] = []
   for (const name of runDirectories) {
-    try { runs.push((await readJson<OrchestrationRunLike>(path.join(runsDirectory, name, 'run.json'), `${name}/run.json`)).value) } catch (error) { unreadable.push(error instanceof Error ? error.message : String(error)) }
+    const directory = path.join(runsDirectory, name)
+    try {
+      const run = (await readJson<OrchestrationRunLike>(path.join(directory, 'run.json'), `${name}/run.json`)).value
+      runs.push(run)
+      if (typeof run?.runId === 'string') {
+        const matching = runPaths.get(run.runId)
+        if (matching) matching.push(directory)
+        else runPaths.set(run.runId, [directory])
+      }
+    } catch (error) { unreadable.push(error instanceof Error ? error.message : String(error)) }
   }
   check('run-records-readable', unreadable.length === 0, unreadable.length ? unreadable.join('; ') : `${runs.length} run.json files read`)
 
@@ -120,6 +133,7 @@ export async function buildOrchestrationReport(evidenceRoot: string, options: Re
     plannedRuns: planned.length,
     executedRuns: runs.length,
     arms,
+    delegation: await observeBatchDelegation(manifest.protocol, planned, runPaths),
     regrade: inPlan.map(outcome => ({ case: outcome.case, passed: outcome.passed, reason: outcome.reason, grade: outcome.grade })),
     caveats,
     scope: 'Recomputes denominators from a frozen manifest and raw run records and regrades a historical artifact with the current grader. It shows the grader still judges the old artifact as expected; it does not show that a newer agent avoids the mistake. Model requests: 0.',
@@ -136,6 +150,7 @@ export function formatReport(report: OrchestrationReport) {
     lines.push(`  ${arm.arm.padEnd(9)} delivery ${arm.delivery.passed}/${arm.delivery.denominator} ${interval(arm.delivery)}  gradable ${arm.gradable.passed}/${arm.gradable.denominator} ${interval(arm.gradable)}  `
       + `not executed ${arm.coverage.notExecuted}, unknown: infrastructure ${arm.coverage.infrastructure}, grader_error ${arm.coverage.grader_error}, missing_evidence ${arm.coverage.missing_evidence}`)
   }
+  lines.push(...formatBatchDelegation(report.delegation))
   for (const item of report.regrade) lines.push(`  regrade ${item.case}: grade ${item.grade.verdict}${item.grade.failedTasks.length ? ` (${item.grade.failedTasks.join(',')})` : ''}, ${item.passed ? 'matches expectation' : `MISMATCH ${item.reason}`}`)
   for (const item of report.checks) lines.push(`  ${item.passed ? 'ok  ' : 'FAIL'} ${item.name}: ${item.detail}`)
   for (const text of report.caveats) lines.push(`  caveat: ${text}`)
@@ -159,7 +174,15 @@ async function cli() {
   const report = await buildOrchestrationReport(path.resolve(root), publicSample ? { publicSample: path.resolve(publicSample) } : {})
   console.log(formatReport(report))
   // 新报告是独立记录：只写到一个新文件，不覆盖任何已有文件，也不写进证据目录。
-  if (out) await fs.writeFile(path.resolve(out), `${JSON.stringify(report, null, 2)}${String.fromCharCode(10)}`, { flag: 'wx' })
+  if (out) {
+    const target = path.resolve(out)
+    const parent = await fs.realpath(path.dirname(target))
+    const relative = path.relative(await fs.realpath(root), parent)
+    if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`))) {
+      throw new Error('--out must be outside the evidence directory')
+    }
+    await fs.writeFile(path.join(parent, path.basename(target)), `${JSON.stringify(report, null, 2)}${String.fromCharCode(10)}`, { flag: 'wx' })
+  }
   if (!report.passed) process.exitCode = 1
 }
 

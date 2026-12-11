@@ -57,11 +57,16 @@ test('delegate_tasks runs two read-only workers, queues additional children, acc
   await assert.rejects(Promise.resolve().then(() => tool.execute({ ref: first.resultRef }, { sessionId: first.childSessionId, signal: new AbortController().signal })), /owner|session/i)
   await h.root.sessions.flush(session.id)
   parseLog((await store.read()).map(event => JSON.stringify(event) + '\n').join(''), session.id)
-  const inspection = await inspectSession(path.join(logs, session.id, 'events.jsonl'), { tree: true })
+  const inspection = await inspectSession(path.join(logs, session.id, 'events.jsonl'), { tree: true, delegation: {} })
   assert.equal(inspection.integrity.complete, true)
   assert.equal(inspection.coordination?.groups[0].requests, 12)
   assert.equal(inspection.coordination?.groups[0].settledTokens, 12 * 102)
   assert.equal(inspection.coordination?.children.length, 4)
+  assert.deepEqual(inspection.delegation, {
+    proposed: 2, started: 2, skipped: 0, preBatchErrors: 1, unknownToolOutcomes: 0, batches: 1, childrenCreated: 4,
+    childOutcomes: { completed: 4, failed: 0, cancelled: 0, interrupted: 0, invalid_result: 0, skipped: 0, stale: 0 },
+    unfinishedCalls: 0, unmatchedEvents: 0, openBatches: 0, unknownChildren: 0,
+  })
   for (const result of batches[0].results) {
     const childEvents = (await fs.readFile(path.join(teams, 'sessions', result.childSessionId!, 'events.jsonl'), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line))
     const childLog = childEvents[0]

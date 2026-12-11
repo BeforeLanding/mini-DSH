@@ -8,6 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildOrchestrationReport } from '../scripts/eval-orchestration-report.js'
 import { regradeRoot } from '../scripts/eval-regrade.js'
+import { SessionRuntime } from '../src/core/session-runtime.js'
 
 const script = fileURLToPath(new URL('../scripts/eval-orchestration-report.js', import.meta.url))
 const task = 'parallel-composite'
@@ -67,6 +68,95 @@ test('the plan comes from the historical manifest, not from today\'s matrix', as
   } finally {
     await evidence.cleanup()
   }
+})
+
+test('D-arm evidence distinguishes zero proposals, skips, pre-batch errors and missing logs', async t => {
+  const evidence = await makeEvidence(parts => {
+    const id = `${task}:D:1`
+    parts.manifest.arms = ['S', 'R', 'D']
+    parts.manifest.runOrder = [...parts.manifest.runOrder as string[], id]
+    parts.report.plannedRuns = 3
+    parts.report.executedRuns = 3
+    Object.assign((parts.report.summary as { byArm: object }).byArm, { D: { runs: 1, hiddenPassed: 1 } })
+    parts.runs.push(run('D', 1, passing))
+  })
+  t.after(evidence.cleanup)
+  const runId = `${task}:D:1`
+  const parent = path.join(evidence.root, 'runs', '3-run', 'session')
+  const runtime = new SessionRuntime()
+  const session = runtime.create({ source: 'eval-orchestrate', runId })
+  const directory = path.join(parent, session.id)
+  const file = path.join(directory, 'events.jsonl')
+  const read = async () => {
+    const report = await buildOrchestrationReport(evidence.root, { publicSample: evidence.sampleFile })
+    assert.equal(report.passed, true)
+    assert.deepEqual(report.arms.map(arm => arm.delivery.passed), [0, 1, 1])
+    return report.delegation.runs.find(item => item.runId === runId)!
+  }
+  assert.equal((await read()).evidence, 'missing_evidence')
+
+  await fs.mkdir(directory, { recursive: true })
+  const save = async () => fs.writeFile(file, session.events.map(event => JSON.stringify(event) + '\n').join(''))
+  const quiet = runtime.beginRun(session.id, {}, 'offline')
+  runtime.finishRun(quiet, 'completed')
+  await save()
+  const zero = await read()
+  assert.equal(zero.configured, 'read_only')
+  assert.equal(zero.evidence, 'complete')
+  assert.equal(zero.observed?.proposed, 0)
+
+  const active = runtime.beginRun(session.id, {}, 'offline')
+  const name = 'delegate_tasks', id = 'reused'
+  const propose = () => runtime.append(session.id, 'assistant/tool_calls', {
+    toolCalls: [{ name, id, arguments: { private: 'secret-question' } }],
+  }, active)
+  const start = () => runtime.append(session.id, 'tool/start', { name, toolCallId: id, runId: active.runId, taskId: active.taskId }, active)
+  const result = (status: 'skipped' | 'completed' | 'unknown') => runtime.append(session.id, 'tool/result', {
+    toolCallId: id, status, isError: true, content: 'secret-result',
+  }, active)
+  propose(); result('skipped')
+  propose(); start(); result('completed')
+  propose(); start(); result('unknown')
+  await save()
+  const unclosed = await read()
+  assert.equal(unclosed.evidence, 'missing_evidence')
+  assert.ok(unclosed.issues.includes('missing_run_terminal'))
+  assert.equal(unclosed.observed?.proposed, 3)
+
+  runtime.finishRun(active, 'completed')
+  await save()
+  const confirmedBefore = await fs.readFile(file, 'utf8')
+  const complete = await read()
+  assert.equal(complete.evidence, 'complete')
+  assert.equal(complete.observed?.started, 2)
+  assert.equal(complete.observed?.skipped, 1)
+  assert.equal(complete.observed?.preBatchErrors, 1)
+  assert.equal(complete.observed?.unknownToolOutcomes, 1)
+  assert.equal(complete.observed?.batches, 0)
+  assert.deepEqual(await read(), complete)
+  assert.equal(await fs.readFile(file, 'utf8'), confirmedBefore)
+  assert.doesNotMatch(JSON.stringify(complete), /secret-|reused/)
+
+  const orphan = runtime.beginRun(session.id, {}, 'offline')
+  runtime.append(session.id, 'assistant/tool_calls', { toolCalls: [{ name, id }] }, orphan)
+  runtime.append(session.id, 'tool/result', { toolCallId: id, status: 'completed', isError: true, content: 'unmatched' }, orphan)
+  runtime.finishRun(orphan, 'error')
+  await save()
+  const unmatched = await read()
+  assert.deepEqual(unmatched.issues, ['incomplete_delegation_events'])
+  assert.equal(unmatched.observed?.proposed, 4)
+  assert.equal(unmatched.observed?.preBatchErrors, 1)
+  assert.equal(unmatched.observed?.unmatchedEvents, 1)
+
+  await fs.writeFile(file, confirmedBefore + '{"type":"unfinished"')
+  const partial = await read()
+  assert.equal(partial.evidence, 'missing_evidence')
+  assert.ok(partial.issues.includes('truncated_tail'))
+  assert.deepEqual(partial.observed, complete.observed)
+  await fs.mkdir(path.join(parent, 'another-session'))
+  const ambiguous = await read()
+  assert.deepEqual(ambiguous.issues, ['ambiguous_parent_session'])
+  assert.equal(ambiguous.observed, undefined)
 })
 
 test('anomalies block: duplicate run records, grader crash, missing evidence and out-of-plan records', async () => {
@@ -145,6 +235,11 @@ test('the command exits 0 on normal evidence, non-zero with a reason on anomalie
     assert.equal(ok.status, 0, ok.stdout + ok.stderr)
     assert.match(ok.stdout, /RESULT: PASS/)
     assert.equal(JSON.parse(await fs.readFile(out, 'utf8')).passed, true)
+    const frozenOut = path.join(good.root, 'another-report.json')
+    const inside = spawnSync(process.execPath, [script, '--evidence-root', good.root, '--out', frozenOut], { encoding: 'utf8' })
+    assert.equal(inside.status, 1)
+    assert.match(inside.stderr, /outside the evidence directory/)
+    await assert.rejects(fs.stat(frozenOut), { code: 'ENOENT' })
     const again = spawnSync(process.execPath, [script, '--evidence-root', good.root, '--out', out], { encoding: 'utf8' })
     assert.notEqual(again.status, 0)
     assert.match(again.stderr, /EEXIST|already exists/)

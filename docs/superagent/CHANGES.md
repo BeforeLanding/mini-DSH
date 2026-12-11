@@ -1,5 +1,11 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：历史委派观测（2026-12-11）
+
+父会话日志在现有 JSONL 校验和流式读取路径中聚合。报告按计划运行数和完整证据数给出覆盖率，并保留部分证据的已确认计数。使用 `node dist/scripts/eval-orchestration-report.js --evidence-root <batch-01> --public-sample docs/samples/orchestration-four-arm-20261108.json` 复算两次，结果相同。D 组四个父会话均有完整证据，0 次发起、0 次启动、0 次建批。四臂判决分别为 S 2/4、D 2/4、R 4/4、R-serial 4/4。冻结目录 1,340 个文件的路径及 SHA-256 在复算前后相同。离线夹具覆盖跳过、建批前错误、未知结果、缺终态、半行、父会话歧义和成功的子结果。
+
+Git Bash 环境的 `pnpm check`、`pnpm lint` 和 `pnpm test` 通过，697 项通过、30 项按平台条件跳过。真实模型请求 0。
+
 ## 协作加固：编排判定与波次（2026-12-11）
 
 `orchestrate inspect` 由既有日志折叠态显示判定理由、波次、启动和会话计数。`orchestration-e2e.test.ts` 核对两波次的文本及 CLI JSON 输出，`orchestration-recovery.test.ts` 核对尚未启动的计划。Git Bash 环境的 `pnpm check`、`pnpm lint`、`pnpm test` 通过，696 项通过、30 项按平台条件跳过。真实模型请求 0。
