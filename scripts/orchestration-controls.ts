@@ -402,12 +402,13 @@ const cases: readonly ControlCase[] = [
 
 // This protocol uses only scripted adapters and disposable case directories.
 export async function runOfflineControls() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mini-dsh-offline-controls-'))
+  // Git for Windows also counts the nested worktree metadata in its path limit.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mini-dsh-oc-'))
   try {
     const results: ControlResult[] = []
-    for (const fixture of cases) {
+    for (const [index, fixture] of cases.entries()) {
       try {
-        results.push({ id: fixture.id, passed: true, evidence: await fixture.run(path.join(root, fixture.id)) })
+        results.push({ id: fixture.id, passed: true, evidence: await fixture.run(path.join(root, String(index + 1))) })
       } catch (error) {
         results.push({ id: fixture.id, passed: false, error: error instanceof Error ? error.message : String(error) })
       }
