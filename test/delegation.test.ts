@@ -8,11 +8,41 @@ import { JsonlStore, parseLog } from '../src/core/event-store.js'
 import { contentHash } from '../src/core/content-hash.js'
 import { inspectSession } from '../src/core/session-inspect.js'
 import { boundDelegationBatch, delegationLimits, parseChildFindings } from '../src/core/delegation-contracts.js'
+import { estimateText } from '../src/core/token-estimator.js'
 import type { ChatRequest, ChatResponse } from '../src/core/contracts.js'
 import type { DelegationBatch } from '../src/core/delegation-contracts.js'
 
 const usage = { inputTokens: 100, outputTokens: 2, totalTokens: 102, source: 'provider' as const, uncertain: false }
 const task = (role: 'analyst' | 'test_designer' = 'analyst') => ({ role, objective: 'Investigate the entry module', contextRefs: ['entry.ts'], outputFocus: 'Module behavior and boundary cases' })
+const marker = '```'
+const fenced = (payload: string, newline = '\n', tag = 'json') => [marker + tag, payload, marker].join(newline)
+
+test('parseChildFindings accepts bare JSON and one LF or CRLF fence', () => {
+  const result = { findings: [], unresolved: ['查阅包含三个反引号 ``` 的示例'] }
+  for (const newline of ['\n', '\r\n']) {
+    const payload = JSON.stringify(result, null, 2).replace(/\n/g, newline)
+    assert.deepEqual(parseChildFindings(payload, delegationLimits()), result)
+    for (const tag of ['', 'json']) {
+      assert.deepEqual(parseChildFindings(`${newline}  ${fenced(payload, newline, tag)}  ${newline}`, delegationLimits()), result)
+    }
+  }
+})
+
+test('parseChildFindings rejects multiple fences, fence-external prose and raw responses over either limit', () => {
+  const payload = JSON.stringify({ findings: [], unresolved: ['待确认'] })
+  for (const newline of ['\n', '\r\n']) {
+    const block = fenced(payload, newline)
+    for (const response of [
+      `${block}${newline}${block}`, `${block}${newline}  ${block}`,
+      `Explanation${newline}${block}`, `${block}${newline}Explanation`,
+      fenced(payload, newline, 'typescript'), fenced(`${payload}${newline}  ${marker}  `, newline),
+    ]) {
+      assert.throws(() => parseChildFindings(response, delegationLimits()), /invalid child result fence|JSON|Unexpected/)
+    }
+    assert.throws(() => parseChildFindings(block, delegationLimits({ maxResultBytes: Buffer.byteLength(payload) })), /child result limit exceeded/)
+    assert.throws(() => parseChildFindings(block, delegationLimits({ maxResultTokens: estimateText(payload) })), /child result limit exceeded/)
+  }
+})
 
 test('delegate_tasks runs two read-only workers, queues additional children, accounts the shared budget and publishes parent-owned evidence', { timeout: 15000 }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'delegate-harness-')), workspace = path.join(directory, 'project'), teams = path.join(directory, 'teams')
@@ -75,16 +105,27 @@ test('delegate_tasks runs two read-only workers, queues additional children, acc
   }
 })
 
-test('invalid child results, foreign context refs and nested roles fail visibly without workspace edits', async t => {
+test('mixed child results preserve valid fenced findings and reject invalid format and mismatched hashes', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'delegate-invalid-')), workspace = path.join(directory, 'project')
   await fs.mkdir(workspace); await fs.writeFile(path.join(workspace, 'entry.ts'), 'entry')
   let rootCalls = 0
   const errors: string[] = []
   const h = await createHarness({ workspace, profile: 'coding', delegation: { mode: 'read-only', directory: path.join(directory, 'teams') }, adapter: { provider: 'scripted', model: 'test', capabilities: { test: { contextWindowTokens: 1_000_000 } }, chat: async request => {
-    if (/You are a read-only/.test(request.system ?? '')) return { usage, content: 'not JSON' }
+    if (/You are a read-only/.test(request.system ?? '')) {
+      const assignment = request.messages?.find(message => message.role === 'user')?.content
+      assert.equal(typeof assignment, 'string')
+      if (!String(assignment).includes('check hash')) return { usage, content: 'not JSON' }
+      const contentSha256 = String(assignment).includes('mismatched') ? contentHash('old entry') : contentHash('entry')
+      const payload = JSON.stringify({
+        findings: [{ kind: 'observation', text: 'Saw entry.', evidence: [{ path: 'entry.ts', contentSha256 }] }], unresolved: [],
+      })
+      return { usage, content: fenced(payload, '\r\n') }
+    }
     if (rootCalls++ === 0) return { usage, toolCalls: [{ id: 'foreign', name: 'delegate_tasks', arguments: { tasks: [{ ...task(), contextRefs: ['../outside'] }] } }] }
     if (rootCalls === 2) return { usage, toolCalls: [{ id: 'read', name: 'read_file', arguments: { path: 'entry.ts' } }] }
-    if (rootCalls === 3) return { usage, toolCalls: [{ id: 'delegate', name: 'delegate_tasks', arguments: { tasks: [task()] } }] }
+    if (rootCalls === 3) return { usage, toolCalls: [{ id: 'delegate', name: 'delegate_tasks', arguments: {
+      tasks: [task(), { ...task(), objective: 'check hash current' }, { ...task(), objective: 'check hash mismatched' }],
+    } }] }
     if (rootCalls === 4) return { usage, toolCalls: [{ id: 'recursive', name: 'delegate_tasks', arguments: { tasks: [{ ...task(), role: 'coordinator' }] } }] }
     return { usage, content: 'done' }
   } } })
@@ -93,7 +134,9 @@ test('invalid child results, foreign context refs and nested roles fail visibly 
   let batch: DelegationBatch | undefined
   await agent.send('Investigate.', { onToolResult(result) { if (result.name === 'delegate_tasks') { if (result.isError) errors.push(result.renderedContent); else batch = result.value as DelegationBatch } } })
   assert.equal(errors.length, 2)
-  assert.equal(batch?.results[0].status, 'invalid_result')
+  assert.deepEqual(batch?.results.map(result => result.status), ['invalid_result', 'completed', 'invalid_result'])
+  assert.equal(batch?.results[1]?.findings[0]?.evidence[0]?.contentSha256, contentHash('entry'))
+  assert.deepEqual(batch?.results[2]?.findings, [])
   assert.equal(await fs.readFile(path.join(workspace, 'entry.ts'), 'utf8'), 'entry')
   assert.throws(() => parseChildFindings(JSON.stringify({ findings: [{ kind: 'observation', text: 'claim', evidence: [] }], unresolved: [] }), delegationLimits()), /evidence/)
   assert.throws(() => parseChildFindings(JSON.stringify({ findings: [], unresolved: [], delegationId: 'forged', status: 'completed' }), delegationLimits()), /invalid child result/)

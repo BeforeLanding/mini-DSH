@@ -615,6 +615,8 @@ export interface OrchestrationEvent<K extends keyof OrchEventData = keyof OrchEv
 
 ### 4.7 结果的有界性与来源
 
+只读委派子结果支持裸 JSON，或只含一个 JSON 对象的整段三反引号围栏。围栏可带 `json` 标记，支持 LF 和 CRLF。围栏外说明及多段围栏均无效。字节与估算 token 限制针对原始响应计算，拆封后继续执行字段、路径和当前内容 SHA-256 校验。同批各子结果分别校验。
+
 - 父侧（编排器、后续 attempt、最终报告）只接收 `TaskResult`，不接收 worker 的会话历史。
 - `code`、`verification`、`usage` 全部由宿主从 git、会话日志、账本取得；模型报告只提供摘要、不确定项和来源路径。
 - `attempt/finished.reportValid` 是可选布尔值，表示宿主是否成功解析结构化 worker 报告。`true` 可以对应空摘要。`false` 表示报告无效。旧记录及没有可确认报告的恢复采纳显示为 `unknown`。该字段由日志折叠读取，代码判决与宿主验收继续使用各自的证据。

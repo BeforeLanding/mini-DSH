@@ -33,7 +33,18 @@ export function delegateInputs(value: unknown): DelegateTaskInput[] {
 }
 export function parseChildFindings(text: string, limits: DelegationLimits): ChildFindings {
   if (Buffer.byteLength(text) > limits.maxResultBytes || estimateText(text) > limits.maxResultTokens) throw new Error('child result limit exceeded')
-  const data: unknown = JSON.parse(text)
+  let payload = text
+  const trimmed = text.trim()
+  if (trimmed.startsWith('```')) {
+    const lines = trimmed.split(/\r?\n/)
+    const body = lines.slice(1, -1)
+    if (lines.length < 3 || !/^```(?:json)?[ \t]*$/.test(lines[0]!) || !/^[ \t]*```$/.test(lines.at(-1)!) ||
+      body.some(line => /^[ \t]*```/.test(line))) {
+      throw new Error('invalid child result fence')
+    }
+    payload = body.join('\n')
+  }
+  const data: unknown = JSON.parse(payload)
   if (!recordObject(data) || Object.keys(data).some(key => !['findings', 'unresolved'].includes(key)) || !Array.isArray(data.findings) || data.findings.length > 16 || !Array.isArray(data.unresolved) || data.unresolved.length > 16 || !data.unresolved.every(item => bounded(item, 512))) throw new Error('invalid child result')
   for (const finding of data.findings) {
     if (!recordObject(finding) || Object.keys(finding).some(key => !['kind', 'text', 'evidence'].includes(key)) || !['observation', 'hypothesis', 'recommendation'].includes(String(finding.kind)) || !bounded(finding.text, 2048) || !Array.isArray(finding.evidence) || finding.evidence.length > 8 || (finding.kind === 'observation' && !finding.evidence.length) || !finding.evidence.every(ref => recordObject(ref) && Object.keys(ref).every(key => ['path', 'contentSha256', 'line'].includes(key)) && bounded(ref.path, 1024) && sha256(ref.contentSha256) && (ref.line === undefined || (Number.isSafeInteger(ref.line) && Number(ref.line) >= 1)))) throw new Error('invalid finding evidence')
