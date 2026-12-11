@@ -7,7 +7,7 @@ import type { ApprovalRequest } from '../core/contracts.js'
 import type { HumanRequestData, PlanInput, RootBudget } from '../orchestration/contracts.js'
 import { assertPlanInput } from '../orchestration/validation.js'
 import { orchestrate, resumeOrchestrate } from '../orchestration/orchestrator.js'
-import { formatOrchestration, loadOrchestration } from '../orchestration/inspect.js'
+import { formatOrchestration, inspectDecision, loadOrchestration } from '../orchestration/inspect.js'
 import { assertRootId, orchestrationDirectory } from '../orchestration/store.js'
 import { WorktreeManager } from '../orchestration/worktrees.js'
 import { repositoryRoot } from '../orchestration/git.js'
@@ -291,7 +291,10 @@ export async function runOrchestrateCli(args: string[], output: Writable = proce
     if (command.kind === 'inspect') {
       const target = command.target.endsWith('.jsonl') ? command.target : (() => { assertRootId(command.target); return path.join(orchestrationBaseDirectory(), command.target) })()
       const report = await loadOrchestration(target)
-      if (command.json) output.write(JSON.stringify({ rootId: report.rootId, logPath: report.logPath, totals: report.totals, state: report.state, events: report.events.length }, null, 2) + '\n')
+      if (command.json) output.write(JSON.stringify({
+        rootId: report.rootId, logPath: report.logPath, totals: report.totals, state: report.state,
+        events: report.events.length, decision: inspectDecision(report.state),
+      }, null, 2) + '\n')
       else output.write(formatOrchestration({ ...report, events: report.events.length }) + '\n')
       return 0
     }

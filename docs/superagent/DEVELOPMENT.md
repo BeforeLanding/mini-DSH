@@ -1046,6 +1046,7 @@ mini-dsh orchestrate cleanup <rootId>
 
 - 不使用 `orchestrate` 时，CLI、会话日志、预算默认值、审批行为与 v0.2.0 完全一致；M0 移植的委派与任务组预算同样默认关闭。
 - worker/planner 会话是普通会话，`mini-dsh inspect <events.jsonl>` 照常可用。
+- `orchestrate inspect` 从日志显示计划模式和原始判定理由，并按一基波次列出子任务、已落盘的 `attempt/started` 次数和已建立的 worker 会话数。重跑独立计数。仅计划或未启动即跳过的 attempt 不计入启动数。JSON 输出在 `decision` 下提供相同投影。
 - 编排日志自带版本；旧版本不认识编排目录，不受影响。
 - 默认能力清单与 `CLI_BUDGET` 不变。
 

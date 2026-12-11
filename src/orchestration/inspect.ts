@@ -25,6 +25,20 @@ export interface OrchestrationReport {
   totals: ReturnType<typeof orchestrationTotals>
   events: number
 }
+export function inspectDecision(state: OrchestrationState) {
+  if (!state.decision) return undefined
+  const { planVersion, mode, reason } = state.decision
+  const waves = state.decision.waves.map((subtasks, index) => ({
+    wave: index + 1, subtasks, startedAttempts: 0, workerSessions: 0,
+  }))
+  for (const attempt of Object.values(state.attempts)) {
+    const wave = waves[attempt.wave]!
+    // worktree 与 sessionId 分别由 attempt/started 与 attempt/session 设置。
+    if (attempt.worktree !== undefined) wave.startedAttempts++
+    if (attempt.sessionId !== undefined) wave.workerSessions++
+  }
+  return { planVersion, mode, reason, waves, startedAttempts: waves.reduce((sum, wave) => sum + wave.startedAttempts, 0) }
+}
 export function formatOrchestration(report: OrchestrationReport) {
   const { state, totals } = report
   const lines = [
@@ -34,7 +48,14 @@ export function formatOrchestration(report: OrchestrationReport) {
     `events: ${report.events}  log: ${report.logPath}`,
   ]
   if (state.plan) lines.push(`plan source: ${state.plan.source}${state.plan.plannerSessionId ? ` planner=${state.plan.plannerSessionId}` : ''}`)
-  if (state.decision) lines.push(`plan: version=${state.decision.planVersion} mode=${state.decision.mode} waves=${state.decision.waves.length}`)
+  const decision = inspectDecision(state)
+  if (decision) {
+    lines.push(`plan: version=${decision.planVersion} mode=${decision.mode} waves=${decision.waves.length} started=${decision.startedAttempts}`)
+    lines.push(`  decision reason: ${decision.reason}`)
+    for (const wave of decision.waves) {
+      lines.push(`  wave ${wave.wave}: subtasks=${wave.subtasks.join(',')} started=${wave.startedAttempts} sessions=${wave.workerSessions}`)
+    }
+  }
   for (const attemptId of state.attemptOrder) {
     const attempt = state.attempts[attemptId]!
     const code = attempt.commit ? ` commit=${attempt.commit.slice(0, 12)}` : ''

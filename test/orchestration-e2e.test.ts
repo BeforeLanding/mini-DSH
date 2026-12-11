@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { Writable } from 'node:stream'
 import type { ChatRequest, ChatResponse, ToolCall } from '../src/core/contracts.js'
 import { branchExists, commitAll, findCommitByTrailer, git, headCommit, readCommit, resetHard, stageAll, statusPorcelain } from '../src/orchestration/git.js'
 import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
@@ -10,7 +11,7 @@ import { crashAt } from '../src/orchestration/faults.js'
 import { formatOrchestration, loadOrchestration } from '../src/orchestration/inspect.js'
 import { integrationBranchName } from '../src/orchestration/worktrees.js'
 import type { HumanRequestData, PlanInput } from '../src/orchestration/contracts.js'
-import { parseOrchestrateArgs } from '../src/app/orchestrate-cli.js'
+import { parseOrchestrateArgs, runOrchestrateCli } from '../src/app/orchestrate-cli.js'
 import { inspectSession } from '../src/core/session-inspect.js'
 
 const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110, source: 'provider' as const, uncertain: false }
@@ -203,6 +204,19 @@ test('two workers run in the same wave and a dependent third runs after integrat
   assert.equal(report.state.verifications.length, 1)
   assert.equal(report.state.verifications[0]?.exitCode, 0)
   const formatted = formatOrchestration({ ...report, events: report.events.length })
+  assert.ok(formatted.includes(`decision reason: ${report.state.decision?.reason}`))
+  assert.match(formatted, /wave 1: subtasks=st-1,st-2 started=2 sessions=2/)
+  assert.match(formatted, /wave 2: subtasks=st-3 started=1 sessions=1/)
+  let json = ''
+  const output = new Writable({ write(chunk, _encoding, callback) { json += chunk.toString(); callback() } })
+  assert.equal(await runOrchestrateCli(['inspect', report.logPath, '--json'], output), 0)
+  assert.deepEqual(JSON.parse(json).decision, {
+    planVersion: 1, mode: 'parallel', reason: report.state.decision?.reason, startedAttempts: 3,
+    waves: [
+      { wave: 1, subtasks: ['st-1', 'st-2'], startedAttempts: 2, workerSessions: 2 },
+      { wave: 2, subtasks: ['st-3'], startedAttempts: 1, workerSessions: 1 },
+    ],
+  })
   assert.match(formatted, /integration\[0\] finished/)
   assert.match(formatted, /integration\[1\] finished/)
   assert.match(formatted, /approvals: total=/)

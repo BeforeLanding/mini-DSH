@@ -7,7 +7,7 @@ import type { ChatRequest, ChatResponse, ToolCall } from '../src/core/contracts.
 import { commitAll, git, headCommit, readCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
 import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
 import { crashAt, SimulatedCrash } from '../src/orchestration/faults.js'
-import { formatOrchestration, loadOrchestration } from '../src/orchestration/inspect.js'
+import { formatOrchestration, inspectDecision, loadOrchestration } from '../src/orchestration/inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
 
 const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110, source: 'provider' as const, uncertain: false }
@@ -196,11 +196,13 @@ test('a planned attempt is started in place after a crash before attempt/started
   assert.equal(calls.count, 0)
   let state = await loadOrchestration(crashed.directory)
   assert.equal(state.state.attempts[state.state.attemptOrder[0]!]?.status, 'planned')
+  assert.equal(inspectDecision(state.state)?.startedAttempts, 0)
   const resumed = await resumeOrchestrate({ ...resumeOptions(baseDirectory, scripted(calls)), rootId: crashed.rootId })
   assert.equal(resumed.status, 'completed', resumed.error)
   state = await loadOrchestration(resumed.directory)
   assert.equal(state.state.attemptOrder.length, 1)
   assert.equal(state.state.attempts[state.state.attemptOrder[0]!]?.status, 'finished')
+  assert.equal(inspectDecision(state.state)?.startedAttempts, 1)
   assert.equal(await worktreeCount(resumed.directory), 1)
   assert.ok(calls.count > 0)
 })
