@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { offlineControlsProtocol } from '../scripts/orchestration-controls.js'
 import type { runOfflineControls } from '../scripts/orchestration-controls.js'
 
-const exec = promisify(execFile)
-
-test('the offline controls CLI reports positive and negative engineering controls', async () => {
+test('the offline controls CLI reports positive and negative engineering controls', () => {
   const cli = fileURLToPath(new URL('../scripts/eval-orchestrate.js', import.meta.url))
-  const { stdout } = await exec(process.execPath, [cli, '--offline-controls'], { timeout: 180_000 })
+  const { stdout, stderr, status, signal, error } = spawnSync(process.execPath, [cli, '--offline-controls'], {
+    encoding: 'utf8', timeout: 180_000, windowsHide: true,
+  })
+  assert.equal(status, 0, [error?.message, signal, stderr, stdout].filter(Boolean).join('\n'))
   const report = JSON.parse(stdout) as Awaited<ReturnType<typeof runOfflineControls>>
   assert.equal(report.protocol, offlineControlsProtocol)
   assert.equal(report.providerRequests, 0)

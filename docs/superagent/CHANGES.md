@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：离线对照失败诊断（2026-12-11）
+
+步骤 4 的 Windows CI 在离线对照进程非零退出时只显示命令和退出码。测试现在把子进程的 JSON 报告与标准错误带进断言，保留退出码和全部逐项验收。Windows 的 `pnpm check`、`pnpm lint` 和 Node 22、26 离线对照测试通过。[原 CI 记录](https://github.com/BeforeLanding/mini-DSH/actions/runs/48757506570)
+
 ## 协作加固：离线误导性摘要（2026-12-11）
 
 复用 `parallel-composite` 的参考解、反例和独立隐藏验收器。两次运行收到相同的去重误导摘要，分别对照真实应用提交、消费者基线和基线文件。两次公开检查均通过，隐藏验收接受参考解，只在错误实现的 `st-3` 给出断言失败。Git Bash 的 `pnpm check`、`pnpm lint` 和离线对照、夹具、历史报告共 19 项定向测试通过。用 `eval-orchestration-report` 复算 batch-01，四臂判决及 D 组零发起结果一致，冻结目录 1,340 个文件的 SHA-256 一致。仓库内公开样本及历史重评分夹具的 Git diff 为空。真实模型请求 0。
