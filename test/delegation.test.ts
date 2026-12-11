@@ -46,7 +46,10 @@ test('parseChildFindings rejects multiple fences, fence-external prose and raw r
 
 test('delegate_tasks runs two read-only workers, queues additional children, accounts the shared budget and publishes parent-owned evidence', { timeout: 15000 }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'delegate-harness-')), workspace = path.join(directory, 'project'), teams = path.join(directory, 'teams')
-  await fs.mkdir(workspace); await fs.writeFile(path.join(workspace, 'entry.ts'), 'export const entry = true')
+  const detail = 'export const detail = true'
+  await fs.mkdir(workspace)
+  await fs.writeFile(path.join(workspace, 'entry.ts'), "export { detail } from './detail.js'")
+  await fs.writeFile(path.join(workspace, 'detail.ts'), detail)
   let rootCalls = 0, providerCalls = 0, active = 0, peak = 0
   let enterBoth!: () => void; const both = new Promise<void>(resolve => { enterBoth = resolve })
   const batches: DelegationBatch[] = [], errors: string[] = []
@@ -56,14 +59,36 @@ test('delegate_tasks runs two read-only workers, queues additional children, acc
     if (child) {
       const tools = request.tools!.map(schema => schema.function.name)
       assert.ok(!tools.includes('bash')); assert.ok(!tools.includes('write_file')); assert.ok(!tools.includes('delegate_tasks'))
-      if (request.messages!.at(-1)?.role === 'user') {
+      const messages = request.messages ?? []
+      const reads = messages.filter(message => message.role === 'tool').length
+      if (reads === 0) {
+        const assignment = JSON.stringify(messages.at(-1)?.content)
+        assert.match(assignment, /entry\.ts/)
+        assert.match(assignment, /glob, grep, and read_file/)
+        assert.doesNotMatch(assignment, /detail\.ts/)
         active++; peak = Math.max(peak, active); if (active === 2) enterBoth()
         await both; active--
-        return { usage, toolCalls: [{ id: 'child-read', name: 'read_file', arguments: { path: 'entry.ts' } }] }
+        return { usage, toolCalls: [{ id: 'child-glob', name: 'glob', arguments: { pattern: '*.ts' } }] }
       }
-      return { usage, content: JSON.stringify({ findings: [{ kind: 'observation', text: 'The entry exports true.', evidence: [{ path: 'entry.ts', contentSha256: contentHash('export const entry = true'), line: 1 }] }], unresolved: [] }) }
+      const lastResult = JSON.stringify(messages.at(-1)?.content)
+      if (reads === 1) {
+        assert.match(lastResult, /detail\.ts/)
+        return { usage, toolCalls: [{ id: 'child-grep', name: 'grep', arguments: { query: 'export const detail', pattern: '*.ts' } }] }
+      }
+      if (reads === 2) {
+        assert.match(lastResult, /detail\.ts/)
+        return { usage, toolCalls: [{ id: 'child-read', name: 'read_file', arguments: { path: 'detail.ts' } }] }
+      }
+      assert.match(lastResult, /export const detail = true/)
+      return { usage, content: JSON.stringify({ findings: [{ kind: 'observation', text: 'The detail exports true.', evidence: [{ path: 'detail.ts', contentSha256: contentHash(detail), line: 1 }] }], unresolved: [] }) }
     }
-    if (rootCalls++ === 0) return { usage, toolCalls: [{ id: 'parent-read', name: 'read_file', arguments: { path: 'entry.ts' } }] }
+    if (rootCalls++ === 0) {
+      const description = request.tools?.find(schema => schema.function.name === 'delegate_tasks')?.function.description ?? ''
+      assert.match(description, /a few entry anchors.*parent already read with read_file/)
+      assert.match(description, /glob, grep, and read_file/)
+      assert.match(request.system ?? '', /already observed via read_file in the current task/)
+      return { usage, toolCalls: [{ id: 'parent-read', name: 'read_file', arguments: { path: 'entry.ts' } }] }
+    }
     if (rootCalls === 2) return { usage, toolCalls: [{ id: 'team', name: 'delegate_tasks', arguments: { tasks: [task(), task('test_designer'), task(), task('test_designer')] } }] }
     if (rootCalls === 3) return { usage, toolCalls: [{ id: 'too-many', name: 'delegate_tasks', arguments: { tasks: [task()] } }] }
     return { usage, content: 'Investigations collected; main agent retains edit and verification responsibility.' }
@@ -78,19 +103,19 @@ test('delegate_tasks runs two read-only workers, queues additional children, acc
   assert.ok(batches[0].results.every(result => result.status === 'completed'))
   assert.match(errors[0], /cumulative child limit/)
   const state = h.root.sessions.latestRun(session.id)!, group = await h.taskGroups!.get(session.id, state.taskId)
-  assert.equal(group.snapshot().requests, providerCalls); assert.equal(providerCalls, 12)
-  assert.equal(group.snapshot().settledTokens, providerCalls * 102); assert.equal(group.snapshot().tools, 7)
+  assert.equal(group.snapshot().requests, providerCalls); assert.equal(providerCalls, 20)
+  assert.equal(group.snapshot().settledTokens, providerCalls * 102); assert.equal(group.snapshot().tools, 15)
   const first = batches[0].results[0]
   const tool = h.root.tools.get('read_tool_result')!
   const read = await tool.execute({ ref: first.resultRef }, { sessionId: session.id, signal: new AbortController().signal }) as { content: string }
-  assert.match(JSON.stringify(read), /The entry exports true/)
+  assert.match(JSON.stringify(read), /The detail exports true/)
   await assert.rejects(Promise.resolve().then(() => tool.execute({ ref: first.resultRef }, { sessionId: first.childSessionId, signal: new AbortController().signal })), /owner|session/i)
   await h.root.sessions.flush(session.id)
   parseLog((await store.read()).map(event => JSON.stringify(event) + '\n').join(''), session.id)
   const inspection = await inspectSession(path.join(logs, session.id, 'events.jsonl'), { tree: true, delegation: {} })
   assert.equal(inspection.integrity.complete, true)
-  assert.equal(inspection.coordination?.groups[0].requests, 12)
-  assert.equal(inspection.coordination?.groups[0].settledTokens, 12 * 102)
+  assert.equal(inspection.coordination?.groups[0].requests, 20)
+  assert.equal(inspection.coordination?.groups[0].settledTokens, 20 * 102)
   assert.equal(inspection.coordination?.children.length, 4)
   assert.deepEqual(inspection.delegation, {
     proposed: 2, started: 2, skipped: 0, preBatchErrors: 1, unknownToolOutcomes: 0, batches: 1, childrenCreated: 4,

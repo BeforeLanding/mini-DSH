@@ -100,7 +100,20 @@ export class DelegationRuntime {
         }
         if (Buffer.byteLength(JSON.stringify(candidateDiff)) > 8192) throw new Error('review diff exceeds bounded input; split the review task')
       }
-      const prompt = JSON.stringify({ objective: planned.task.objective, outputFocus: planned.task.outputFocus, context: candidateAnchors, ...(candidate ? { candidate, candidateDiff } : {}), responseFormat: { findings: [{ kind: 'observation|hypothesis|recommendation', text: 'bounded finding', evidence: [{ path: 'workspace-relative', contentSha256: 'read_file hash', line: 1 }] }], unresolved: ['remaining question'] }, instructions: `Investigate using the available read tools. Return ONLY the JSON object, within ${this.limits.maxResultTokens} estimated tokens and ${this.limits.maxResultBytes} bytes. Cite current file hashes. Do not claim to have run tests. Candidate reviews apply only to the supplied version and are invalid after file changes.` })
+      const prompt = JSON.stringify({
+        objective: planned.task.objective, outputFocus: planned.task.outputFocus, context: candidateAnchors,
+        ...(candidate ? { candidate, candidateDiff } : {}),
+        responseFormat: {
+          findings: [{ kind: 'observation|hypothesis|recommendation', text: 'bounded finding', evidence: [{ path: 'workspace-relative', contentSha256: 'read_file hash', line: 1 }] }],
+          unresolved: ['remaining question'],
+        },
+        instructions: [
+          'Use the supplied entry anchors to orient your investigation. Use glob, grep, and read_file to find and inspect other relevant workspace files independently.',
+          `Return ONLY the JSON object, within ${this.limits.maxResultTokens} estimated tokens and ${this.limits.maxResultBytes} bytes.`,
+          'Cite current file hashes from your reads. Do not claim to have run tests.',
+          'Candidate reviews apply only to the supplied version and are invalid after file changes.',
+        ].join(' '),
+      })
       execution.signal.throwIfAborted()
       const text = await child.send(prompt, execution.signal)
       execution.signal.throwIfAborted()

@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- **协作加固步骤 3 已完成离线验收。** 只读委派接受裸 JSON 和单个 LF/CRLF 围栏。父 Agent 提供少量已读入口锚点，子 Agent 自行调查并由宿主核验证据。[验证记录](docs/superagent/CHANGES.md#协作加固委派入口指引2026-12-11)
+
 - **协作加固步骤 2 已完成离线验收。** inspect 显示编排判定与启动数。历史评测报告依据父会话日志给出委派观测，batch-01 的 D 组 4/4 证据完整，0/4 发起委派。[验证记录](docs/superagent/CHANGES.md#协作加固历史委派观测2026-12-11)
 
 - **协作加固步骤 1 已完成离线验收。** 已记账整合 SHA 在恢复中保持，下游派工绑定实际整合提交，已批准的冲突重跑可由普通 `resume` 补派一次。契约见 [DEVELOPMENT](docs/superagent/DEVELOPMENT.md)，验收见 [CHANGES](docs/superagent/CHANGES.md)。

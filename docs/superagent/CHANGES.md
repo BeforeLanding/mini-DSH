@@ -1,5 +1,11 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：委派入口指引（2026-12-11）
+
+工具描述、父 Agent 指引和子 Agent 派工统一说明入口锚点和独立调查方式。离线脚本的父 Agent 只读取 `entry.ts`，子 Agent 依次使用 `glob`、`grep` 和 `read_file` 找到 `detail.ts`，宿主核验后发布该文件的证据。针对委派、权限和 reviewer 的 10 项定向测试通过，其中包含默认关闭委派时的固定工具 schema 哈希。
+
+Git Bash 环境的 `pnpm check`、`pnpm lint` 和 `pnpm test` 通过，699 项通过、30 项按平台条件跳过。真实模型请求 0。
+
 ## 协作加固：只读委派结果解析（2026-12-11）
 
 `parseChildFindings` 在原始字节与 token 校验后接受裸 JSON 或单个 LF/CRLF 围栏。多块、围栏外的说明及块内额外围栏拒绝。脚本模型的同一批次含无效格式、有效 CRLF 围栏与哈希不匹配三种结果，只有有效结果通过。Git Bash 环境的 `pnpm check`、`pnpm lint` 和 `pnpm test` 通过，699 项通过、30 项按平台条件跳过。真实模型请求 0。

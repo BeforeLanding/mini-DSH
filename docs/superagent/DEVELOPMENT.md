@@ -756,6 +756,8 @@ export class ApprovalBroker {
 
 ### 6.2 上下文选择
 
+只读委派的 `contextRefs` 提供少量入口锚点，路径须由父 Agent 在当前任务中用 `read_file` 读过，由宿主绑定哈希。子 Agent 按独立问题自行通过 `glob`、`grep`、`read_file` 补充证据。父 Agent 核对关键发现并负责编辑和验收。reviewer 的结论仍与候选版本绑定。
+
 跨波次派工由宿主根据已结束的整合周期构造依赖信息。每条依赖记录 `subtaskId`、生产者 `attemptId`、`sourceCommit`、实际 `appliedCommit`、`integrationId` 和读取路径，消费者以自身 `baseCommit` 读取文件。派工之前核验周期的 `head/tree`、首父链与逐条应用记录，以及周期 head 对消费者基线的祖先关系。旧重放记录可从已结束周期的首父链逐条核验并标注实际 SHA。证据校验失败时，保留日志并暂停受影响派工。
 
 派工只引用对应整合 head/tree 的验收记录。有效报告的摘要随交接传递，宿主验证其版本来源，具体陈述由下游自行核对。写入范围、`readHints`、验收命令、共享说明和依赖信息都在 worker 任务消息渲染，系统提示提供静态规则。
