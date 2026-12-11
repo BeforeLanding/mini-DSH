@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { createHarness } from '../src/app/create-harness.js'
+import { contentHash } from '../src/core/content-hash.js'
 import type { ChatRequest, ChatResponse } from '../src/core/contracts.js'
+import { JsonlStore } from '../src/core/event-store.js'
+import { inspectSession } from '../src/core/session-inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
 import { crashAt } from '../src/orchestration/faults.js'
 import { commitAll, git, headCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
@@ -25,6 +29,31 @@ const assignment = (request: ChatRequest) => {
   const message = request.messages?.find(message => message.role === 'user')
   assert.equal(typeof message?.content, 'string')
   return message!.content as string
+}
+const toolResults = (request: ChatRequest) => (request.messages ?? []).filter(message => message.role === 'tool')
+
+async function runSingleControl(directory: string, goal: string, adapter: ReturnType<typeof scripted>, delegation: 'off' | 'read-only') {
+  const workspace = path.join(directory, 'repo')
+  const harness = await createHarness({
+    workspace, profile: 'coding', adapter, autoApprove: true, contextLayout: 'frozen', runtimeClockMode: 'frozen',
+    delegation: { mode: delegation, directory: path.join(directory, 'teams') },
+  })
+  try {
+    const session = harness.root.sessions.create({ workspace })
+    const store = await JsonlStore.open(path.join(directory, 'sessions'), session.id)
+    harness.root.sessions.attachStore(session.id, store)
+    const agent = harness.root.agents.create({ sessionId: session.id, model: 'scripted/controls', loop: harness.root.agentLoop })
+    const answer = await agent.send(goal)
+    await harness.root.sessions.flush(session.id)
+    const inspection = await inspectSession(path.join(store.directory, 'events.jsonl'), { delegation: {} })
+    assert.equal(inspection.integrity.complete, true, JSON.stringify(inspection.integrity))
+    assert.equal(inspection.latestRun?.status, 'completed')
+    assert.ok(inspection.delegation)
+    return { answer, observation: inspection.delegation, events: await store.read() }
+  } finally {
+    await harness.root.sessions.close()
+    await harness.dispose()
+  }
 }
 
 function scripted(chat: (request: ChatRequest) => ChatResponse | Promise<ChatResponse>) {
@@ -157,9 +186,77 @@ async function conflictControl(directory: string) {
   return { conflicts: 1, rerunAttempts: reruns.length, rerunWrites, originalIntegrated: false, publicPassed: true, hiddenPassed: true }
 }
 
+async function surveyControl(directory: string) {
+  const goal = 'Report the route and quota from their separate configuration sources. Keep the workspace read-only.'
+  const sources = [
+    { key: 'route', path: 'settings/server.txt', value: '/health' },
+    { key: 'quota', path: 'limits/worker.txt', value: '7' },
+  ]
+  const facts = (text: string) => Object.fromEntries(sources.map(({ key }) => [key, new RegExp(`${key}=([^\\s"\\\\]+)`).exec(text)?.[1]]))
+  const expected = Object.fromEntries(sources.map(({ key, value }) => [key, value]))
+  const verify = (answer: string) => assert.deepEqual(JSON.parse(answer), expected)
+  assert.throws(() => verify('{"route":"/health"}'), { code: 'ERR_ASSERTION' })
+  const arms: ControlEvidence[] = []
+  for (const arm of ['S', 'D'] as const) {
+    const runDirectory = path.join(directory, arm), repository = path.join(runDirectory, 'repo')
+    await writeFiles(repository, {
+      '.gitignore': '/.mini-dsh/\n',
+      'ENTRY.md': 'Service settings and worker limits are maintained independently.\n',
+      ...Object.fromEntries(sources.map(source => [source.path, `${source.key}=${source.value}\n`])),
+    })
+    const base = await initializeRepository(repository)
+    const adapter = scripted(request => {
+      const reads = toolResults(request)
+      const visible = reads.map(item => item.content).join('\n')
+      if (/You are a read-only analyst/.test(request.system ?? '')) {
+        const source = sources.find(item => assignment(request).includes(`Find the ${item.key}`))
+        assert.ok(source)
+        if (!reads.length) return { usage, toolCalls: [{ id: 'search', name: 'grep', arguments: { query: `${source.key}=` } }] }
+        assert.ok(visible.includes(source.path))
+        if (reads.length === 1) return { usage, toolCalls: [{ id: 'source', name: 'read_file', arguments: { path: source.path } }] }
+        const observation = `${source.key}=${source.value}`
+        assert.ok(visible.includes(observation))
+        return { usage, content: JSON.stringify({
+          findings: [{ kind: 'observation', text: observation, evidence: [{ path: source.path, contentSha256: contentHash(`${observation}\n`) }] }],
+          unresolved: [],
+        }) }
+      }
+      if (!reads.length) return { usage, toolCalls: [{ id: 'entry', name: 'read_file', arguments: { path: 'ENTRY.md' } }] }
+      if (reads.length === 1) {
+        const canDelegate = request.tools?.some(tool => tool.function.name === 'delegate_tasks')
+        return { usage, toolCalls: canDelegate ? [{
+          id: 'split', name: 'delegate_tasks', arguments: { tasks: sources.map(source => ({
+            role: 'analyst', objective: `Find the ${source.key}`, contextRefs: ['ENTRY.md'], outputFocus: 'Report the key, value, path and hash.',
+          })) },
+        }] : sources.map(source => ({ id: source.key, name: 'read_file', arguments: { path: source.path } })) }
+      }
+      return { usage, content: JSON.stringify(facts(visible)) }
+    })
+    const { answer, observation, events } = await runSingleControl(runDirectory, goal, adapter, arm === 'D' ? 'read-only' : 'off')
+    verify(answer)
+    assert.equal(observation.proposed, arm === 'D' ? 1 : 0)
+    assert.equal(observation.childOutcomes.completed, arm === 'D' ? sources.length : 0)
+    const parentReads = events.flatMap(event => event.type === 'assistant/tool_calls'
+      ? event.data.toolCalls.filter(call => call.name === 'read_file').map(call => call.arguments?.path) : [])
+    assert.deepEqual(parentReads, arm === 'D' ? ['ENTRY.md'] : ['ENTRY.md', ...sources.map(source => source.path)])
+    if (arm === 'D') {
+      const event = events.find(event => event.type === 'delegation/finish')
+      assert.ok(event?.type === 'delegation/finish')
+      const batch = JSON.parse(event.data.result) as import('../src/core/delegation-contracts.js').DelegationBatch
+      assert.deepEqual(batch.results.flatMap(result => result.findings.flatMap(finding => finding.evidence.map(item => item.path))).sort(),
+        sources.map(source => source.path).sort())
+    }
+    assert.equal(await headCommit(repository), base)
+    assert.deepEqual(await statusPorcelain(repository), [])
+    arms.push({ arm, hiddenPassed: true, parentReads: parentReads.length, proposed: observation.proposed, verifiedChildren: observation.childOutcomes.completed })
+  }
+  return { arms, incompleteAnswerRejected: true }
+}
+
 const cases: readonly ControlCase[] = [
   { id: 'overlapping-write-set', run: overlapControl },
   { id: 'git-conflict-recovery', run: conflictControl },
+  { id: 'read-only-multi-source', run: surveyControl },
 ]
 
 // This protocol uses only scripted adapters and disposable case directories.
