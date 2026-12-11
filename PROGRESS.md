@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- **协作加固步骤 4 已完成离线验收。** `pnpm eval:orchestrate --offline-controls` 覆盖写集重叠、Git 冲突恢复、多源委派、最小修复和误导性摘要。组合反例通过公开检查，在 `st-3` 被隐藏验收拒绝。batch-01 冻结证据复算一致。[验证记录](docs/superagent/CHANGES.md#协作加固离线误导性摘要2026-12-11)
+
 - **协作加固步骤 3 已完成离线验收。** 只读委派接受裸 JSON 和单个 LF/CRLF 围栏。父 Agent 提供少量已读入口锚点，子 Agent 自行调查并由宿主核验证据。[验证记录](docs/superagent/CHANGES.md#协作加固委派入口指引2026-12-11)
 
 - **协作加固步骤 2 已完成离线验收。** inspect 显示编排判定与启动数。历史评测报告依据父会话日志给出委派观测，batch-01 的 D 组 4/4 证据完整，0/4 发起委派。[验证记录](docs/superagent/CHANGES.md#协作加固历史委派观测2026-12-11)

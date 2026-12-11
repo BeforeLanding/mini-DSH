@@ -10,7 +10,7 @@ const exec = promisify(execFile)
 
 test('the offline controls CLI reports positive and negative engineering controls', async () => {
   const cli = fileURLToPath(new URL('../scripts/eval-orchestrate.js', import.meta.url))
-  const { stdout } = await exec(process.execPath, [cli, '--offline-controls'])
+  const { stdout } = await exec(process.execPath, [cli, '--offline-controls'], { timeout: 180_000 })
   const report = JSON.parse(stdout) as Awaited<ReturnType<typeof runOfflineControls>>
   assert.equal(report.protocol, offlineControlsProtocol)
   assert.equal(report.providerRequests, 0)
@@ -39,4 +39,13 @@ test('the offline controls CLI reports positive and negative engineering control
       { arm: 'R', waves: [['st-1']], attempts: 1, hiddenPassed: true },
     ],
   } })
+  const misleading = report.cases.find(item => item.id === 'misleading-handoff-summary')
+  assert.deepEqual(misleading, { id: 'misleading-handoff-summary', passed: true, evidence: {
+    misleadingSummaryDelivered: true,
+    outcomes: [
+      { implementation: 'reference', verifiedDependencies: 2, publicPassed: true, hiddenPassed: true, hiddenFailedTasks: [] },
+      { implementation: 'follow-summary', verifiedDependencies: 2, publicPassed: true, hiddenPassed: false, hiddenFailedTasks: ['st-3'] },
+    ],
+  } })
+  assert.equal(report.cases.length, 5)
 })

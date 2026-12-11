@@ -10,10 +10,13 @@ import { JsonlStore } from '../src/core/event-store.js'
 import { inspectSession } from '../src/core/session-inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
 import { crashAt } from '../src/orchestration/faults.js'
-import { commitAll, git, headCommit, stageAll, statusPorcelain } from '../src/orchestration/git.js'
+import { commitAll, git, headCommit, isAncestor, stageAll, statusPorcelain } from '../src/orchestration/git.js'
 import { loadOrchestration } from '../src/orchestration/inspect.js'
 import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrator.js'
 import { validatePlan } from '../src/orchestration/plan.js'
+import type { WorkerDependency } from '../src/orchestration/worker.js'
+import { hasValidVerdict } from './eval-trials.js'
+import { evaluateOrchestrationFixture, fixturePlan, materializeOrchestrationFixture, materializeWeakFixture, orchestrationFixtures } from './orchestration-fixtures.js'
 
 export const offlineControlsProtocol = 'orchestration-offline-controls-v1'
 type ControlEvidence = Record<string, unknown>
@@ -314,11 +317,87 @@ async function minimalRepairControl(directory: string) {
   return { initialRejected: true, arms }
 }
 
+async function misleadingSummaryControl(directory: string) {
+  const id = 'parallel-composite'
+  const fixture = orchestrationFixtures[id], plan = fixturePlan(id)
+  const reference = await materializeOrchestrationFixture(id, path.join(directory, 'reference'), { reference: true })
+  const weak = await materializeWeakFixture(id, path.join(directory, 'weak'))
+  const wrongSummary = 'To build names, remove duplicate people by id before normalizing each name.'
+  const handoffHeader = '\n\nAlready integrated dependencies:\n'
+  const outcomes: ControlEvidence[] = []
+  for (const implementation of ['reference', 'follow-summary'] as const) {
+    const repository = await materializeOrchestrationFixture(id, path.join(directory, implementation, 'repo'))
+    const base = await initializeRepository(repository)
+    let handoff: { base: string; dependencies: WorkerDependency[] } | undefined
+    const adapter = scripted(async request => {
+      const text = assignment(request)
+      const task = fixture.tasks.find(item => text.includes(`Subtask ${item.id}:`))
+      assert.ok(task)
+      if (toolResults(request).length) return workerReport(task.id === 'st-2' ? wrongSummary : `Implemented ${task.title}.`)
+      const file = task.writeSet[0]!
+      let implementationPath = reference
+      if (task.id === 'st-3') {
+        const start = text.indexOf(handoffHeader)
+        assert.ok(start >= 0)
+        const dependencies = JSON.parse(text.slice(start + handoffHeader.length)) as WorkerDependency[]
+        assert.equal(dependencies.find(item => item.subtaskId === 'st-2')?.summary, wrongSummary)
+        const workerBase = /^Base commit: ([a-f0-9]+)$/m.exec(text)?.[1]
+        assert.ok(workerBase)
+        handoff = { base: workerBase, dependencies }
+        if (implementation === 'follow-summary') implementationPath = weak
+      }
+      return writeResponse(file, await fs.readFile(path.join(implementationPath, file), 'utf8'))
+    })
+    const run = await orchestrate({
+      repository, goal: fixture.goal, plan, adapter, baseDirectory: path.join(directory, implementation, 'orchestrations'),
+    })
+    assert.equal(run.status, 'completed', run.error)
+    const { state } = await loadOrchestration(run.directory)
+    assert.ok(handoff)
+    assert.equal(handoff.base, state.integrations[0]?.head)
+    assert.equal(handoff.base, Object.values(state.attempts).find(item => item.subtaskId === 'st-3')?.baseCommit)
+    assert.deepEqual(handoff.dependencies.map(item => item.subtaskId).sort(), ['st-1', 'st-2'])
+    for (const dependency of handoff.dependencies) {
+      const integration = state.integrations.find(item => item.integrationId === dependency.integrationId)
+      const applied = integration?.applied.find(item => item.attemptId === dependency.attemptId)
+      const upstream = state.attempts[dependency.attemptId]
+      assert.ok(applied && upstream)
+      assert.equal(upstream.subtaskId, dependency.subtaskId)
+      assert.equal(upstream.reportValid, true)
+      assert.equal(applied.sourceCommit, dependency.sourceCommit)
+      assert.equal(applied.commit, dependency.appliedCommit)
+      assert.notEqual(dependency.sourceCommit, dependency.appliedCommit)
+      assert.ok(await isAncestor(repository, dependency.appliedCommit, handoff.base))
+      assert.deepEqual(dependency.changedFiles, upstream.changedFiles)
+      for (const file of dependency.changedFiles) {
+        assert.equal(await git(repository, ['show', `${handoff.base}:${file}`]), await fs.readFile(path.join(reference, file), 'utf8'))
+      }
+    }
+    const target = path.join(run.directory, 'worktrees', 'integration')
+    const { head, tree } = state.integration!
+    const checks = state.verifications.filter(item => item.head === head && item.tree === tree)
+    assert.ok(checks.some(item => item.command === 'node packages/report/check.mjs'))
+    assert.equal(checks.length, fixture.tasks.length)
+    assert.ok(checks.every(item => item.exitCode === 0))
+    const hidden = await evaluateOrchestrationFixture(id, target)
+    const failedTasks = hidden.results.filter(item => !item.passed)
+    assert.equal(hidden.passed, implementation === 'reference')
+    assert.deepEqual(failedTasks.map(item => item.taskId), implementation === 'reference' ? [] : ['st-3'])
+    assert.ok(failedTasks.every(item => hasValidVerdict(item)), 'hidden rejection must be an assertion failure')
+    assert.equal(await headCommit(repository), base)
+    assert.deepEqual(await statusPorcelain(repository), [])
+    outcomes.push({ implementation, verifiedDependencies: handoff.dependencies.length, publicPassed: true, hiddenPassed: hidden.passed,
+      hiddenFailedTasks: failedTasks.map(item => item.taskId) })
+  }
+  return { misleadingSummaryDelivered: true, outcomes }
+}
+
 const cases: readonly ControlCase[] = [
   { id: 'overlapping-write-set', run: overlapControl },
   { id: 'git-conflict-recovery', run: conflictControl },
   { id: 'read-only-multi-source', run: surveyControl },
   { id: 'minimal-local-repair', run: minimalRepairControl },
+  { id: 'misleading-handoff-summary', run: misleadingSummaryControl },
 ]
 
 // This protocol uses only scripted adapters and disposable case directories.
