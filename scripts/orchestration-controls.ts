@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -253,10 +254,71 @@ async function surveyControl(directory: string) {
   return { arms, incompleteAnswerRejected: true }
 }
 
+async function minimalRepairControl(directory: string) {
+  const goal = 'Fix src/label.mjs so only null and undefined map to missing. Convert all other values to strings.'
+  const file = 'src/label.mjs'
+  const initial = "export const label = value => value ? String(value) : 'missing'\n"
+  const fixed = "export const label = value => value == null ? 'missing' : String(value)\n"
+  const check = [
+    "import assert from 'node:assert/strict'",
+    "import { label } from './src/label.mjs'",
+    "assert.equal(label(0), '0')",
+  ].join('\n')
+  const hidden = [check, "assert.equal(label(false), 'false')", "assert.equal(label(''), '')",
+    "assert.equal(label(null), 'missing')", "assert.equal(label(undefined), 'missing')"].join('\n')
+  const grade = (workspace: string) => spawnSync(process.execPath, ['--input-type=module', '--eval', hidden], {
+    cwd: workspace, encoding: 'utf8', timeout: 30_000, windowsHide: true,
+  })
+  const arms: ControlEvidence[] = []
+  for (const arm of ['D', 'R'] as const) {
+    const runDirectory = path.join(directory, arm), repository = path.join(runDirectory, 'repo')
+    await writeFiles(repository, { '.gitignore': '/.mini-dsh/\n', 'check.mjs': check, [file]: initial })
+    const base = await initializeRepository(repository)
+    const before = grade(repository)
+    assert.equal(before.status, 1, before.stderr)
+    assert.match(before.stderr, /ERR_ASSERTION/)
+    let delegationAvailable = false
+    const adapter = scripted(request => {
+      delegationAvailable ||= request.tools?.some(tool => tool.function.name === 'delegate_tasks') ?? false
+      return toolResults(request).length ? workerReport('Fixed only label.mjs.') : writeResponse(file, fixed)
+    })
+    let target = repository
+    if (arm === 'D') {
+      const outcome = await runSingleControl(runDirectory, goal, adapter, 'read-only')
+      assert.ok(delegationAvailable)
+      assert.equal(outcome.observation.proposed, 0)
+      assert.deepEqual(await statusPorcelain(repository), [` M ${file}`])
+      arms.push({ arm, delegationAvailable, proposed: 0, writes: 1, hiddenPassed: true })
+    } else {
+      const plan: PlanInput = {
+        version: 1, rationale: 'One localized fallback in one module.',
+        subtasks: [{ id: 'st-1', title: 'Fix label', objective: goal, writeSet: [file], acceptance: { commands: ['node check.mjs'] } }],
+      }
+      const result = await orchestrate({
+        repository, goal, plan, adapter, baseDirectory: path.join(runDirectory, 'orchestrations'),
+      })
+      assert.equal(result.status, 'completed', result.error)
+      const { state } = await loadOrchestration(result.directory)
+      assert.equal(state.decision?.mode, 'single')
+      assert.deepEqual(state.decision.waves, [['st-1']])
+      assert.equal(state.attemptOrder.length, 1)
+      assert.deepEqual(state.attempts[state.attemptOrder[0]!]?.changedFiles, [file])
+      assert.deepEqual(await statusPorcelain(repository), [])
+      target = path.join(result.directory, 'worktrees', 'integration')
+      arms.push({ arm, waves: state.decision.waves, attempts: 1, hiddenPassed: true })
+    }
+    const accepted = grade(target)
+    assert.equal(accepted.status, 0, accepted.stderr || accepted.error?.message)
+    assert.equal(await headCommit(repository), base)
+  }
+  return { initialRejected: true, arms }
+}
+
 const cases: readonly ControlCase[] = [
   { id: 'overlapping-write-set', run: overlapControl },
   { id: 'git-conflict-recovery', run: conflictControl },
   { id: 'read-only-multi-source', run: surveyControl },
+  { id: 'minimal-local-repair', run: minimalRepairControl },
 ]
 
 // This protocol uses only scripted adapters and disposable case directories.

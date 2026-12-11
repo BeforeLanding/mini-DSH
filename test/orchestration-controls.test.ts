@@ -8,7 +8,7 @@ import type { runOfflineControls } from '../scripts/orchestration-controls.js'
 
 const exec = promisify(execFile)
 
-test('the offline controls CLI reports write rejection, Git recovery and read-only survey evidence', async () => {
+test('the offline controls CLI reports positive and negative engineering controls', async () => {
   const cli = fileURLToPath(new URL('../scripts/eval-orchestrate.js', import.meta.url))
   const { stdout } = await exec(process.execPath, [cli, '--offline-controls'])
   const report = JSON.parse(stdout) as Awaited<ReturnType<typeof runOfflineControls>>
@@ -30,5 +30,13 @@ test('the offline controls CLI reports write rejection, Git recovery and read-on
       { arm: 'D', hiddenPassed: true, parentReads: 1, proposed: 1, verifiedChildren: 2 },
     ],
     incompleteAnswerRejected: true,
+  } })
+  const minimal = report.cases.find(item => item.id === 'minimal-local-repair')
+  assert.deepEqual(minimal, { id: 'minimal-local-repair', passed: true, evidence: {
+    initialRejected: true,
+    arms: [
+      { arm: 'D', delegationAvailable: true, proposed: 0, writes: 1, hiddenPassed: true },
+      { arm: 'R', waves: [['st-1']], attempts: 1, hiddenPassed: true },
+    ],
   } })
 })
