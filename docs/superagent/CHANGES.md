@@ -1,5 +1,9 @@
 # 多 Agent 编排改动与证据
 
+## 协作加固：离线协议与写集重叠（2026-12-11）
+
+新增 `--offline-controls` 与 `orchestration-offline-controls-v1`。同一注册文件在显式依赖下分为两波，独立同波次的计划由编排拒绝，未启动 attempt。Git Bash 的 `pnpm check`、`pnpm lint` 以及 `orchestration-controls.test.ts`、`eval-orchestrate.test.ts` 共 6 项定向测试通过，真实模型请求 0。
+
 ## 协作加固：委派入口指引（2026-12-11）
 
 工具描述、父 Agent 指引和子 Agent 派工统一说明入口锚点和独立调查方式。离线脚本的父 Agent 只读取 `entry.ts`，子 Agent 依次使用 `glob`、`grep` 和 `read_file` 找到 `detail.ts`，宿主核验后发布该文件的证据。针对委派、权限和 reviewer 的 10 项定向测试通过，其中包含默认关闭委派时的固定工具 schema 哈希。

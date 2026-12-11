@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { offlineControlsProtocol } from '../scripts/orchestration-controls.js'
+import type { runOfflineControls } from '../scripts/orchestration-controls.js'
+
+const exec = promisify(execFile)
+
+test('the offline controls CLI rejects an overlapping plan before dispatch', async () => {
+  const cli = fileURLToPath(new URL('../scripts/eval-orchestrate.js', import.meta.url))
+  const { stdout } = await exec(process.execPath, [cli, '--offline-controls'])
+  const report = JSON.parse(stdout) as Awaited<ReturnType<typeof runOfflineControls>>
+  assert.equal(report.protocol, offlineControlsProtocol)
+  assert.equal(report.providerRequests, 0)
+  assert.equal(report.passed, true, stdout)
+  const overlap = report.cases.find(item => item.id === 'overlapping-write-set')
+  assert.deepEqual(overlap, { id: 'overlapping-write-set', passed: true, evidence: {
+    orderedWaves: [['st-1'], ['st-2']], rejectedBeforeDispatch: true, startedAttempts: 0, scriptedRequests: 0,
+  } })
+})

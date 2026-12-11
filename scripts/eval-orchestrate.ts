@@ -12,6 +12,7 @@ import {
   batchContextWindowTokens, batchModel, freezeBatchManifest, gitState, manifestDigest, writeBatchManifest,
 } from './eval-orchestrate-batch.js'
 import { executeBatch, isolatedRunnerFactory, isolationPreflight, rehearseBatch, type ExecuteDeps } from './eval-orchestrate-run.js'
+import { runOfflineControls } from './orchestration-controls.js'
 
 // 四臂对照（DEVELOPMENT.md §14.3/§14.4、TASKS M4-③/⑤）。`--validate-only`、`--plan-only`、`--rehearse`
 // 都不创建真实模型适配器、不发起 provider 请求。`--execute` 是唯一会付费的模式：它只能在用户对**该次
@@ -172,7 +173,7 @@ export async function validateOfflineBatch({ model = 'unset' }: { model?: string
   }
 }
 
-export type EvalMode = 'validate-only' | 'plan-only' | 'rehearse' | 'execute'
+export type EvalMode = 'validate-only' | 'plan-only' | 'rehearse' | 'execute' | 'offline-controls'
 export interface CliOptions { mode: EvalMode; model: string; manifestOut?: string; evidenceRoot?: string; manifest?: string; maxUsd?: number }
 // `--execute` 是唯一会付费的模式：它只接受 manifest 冻结的模型，并且必须同时给出 manifest、全新证据目录与金额上限。
 export function parseEvalArgs(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): CliOptions {
@@ -185,6 +186,7 @@ export function parseEvalArgs(argv: readonly string[], env: NodeJS.ProcessEnv = 
     else if (arg === '--plan-only') modes.push('plan-only')
     else if (arg === '--rehearse') modes.push('rehearse')
     else if (arg === '--execute') modes.push('execute')
+    else if (arg === '--offline-controls') modes.push('offline-controls')
     else if (arg === '--model' || arg === '--manifest-out' || arg === '--evidence-root' || arg === '--manifest' || arg === '--max-usd') {
       const value = argv[++index]
       if (!value || value.startsWith('--')) throw new Error(`${arg} requires a value`)
@@ -195,11 +197,15 @@ export function parseEvalArgs(argv: readonly string[], env: NodeJS.ProcessEnv = 
       else maxUsdText = value
     } else throw new Error(`unknown argument: ${arg}`)
   }
-  if (modes.length !== 1) throw new Error('choose exactly one of --validate-only, --plan-only, --rehearse or --execute')
+  if (modes.length !== 1) throw new Error('choose exactly one of --validate-only, --plan-only, --rehearse, --execute or --offline-controls')
   const mode = modes[0]!
   if (manifestOut !== undefined && mode !== 'plan-only') throw new Error('--manifest-out is only valid with --plan-only')
   if (evidenceRoot !== undefined && mode !== 'rehearse' && mode !== 'execute') throw new Error('--evidence-root is only valid with --rehearse or --execute')
   if ((manifest !== undefined || maxUsdText !== undefined) && mode !== 'execute') throw new Error('--manifest and --max-usd are only valid with --execute')
+  if (mode === 'offline-controls') {
+    if (argv.includes('--model')) throw new Error('--offline-controls uses scripted models')
+    return { mode, model: 'scripted/controls' }
+  }
   if (mode === 'execute') {
     if (model !== 'unset') throw new Error('--execute takes its model from the frozen manifest; do not pass --model or MINI_DSH_EVAL_MODEL')
     if (manifest === undefined || evidenceRoot === undefined || maxUsdText === undefined) throw new Error('--execute requires --manifest, --evidence-root and --max-usd')
@@ -264,6 +270,12 @@ async function main() {
   try { options = parseEvalArgs(process.argv.slice(2)) } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 2
+    return
+  }
+  if (options.mode === 'offline-controls') {
+    const report = await runOfflineControls()
+    console.log(JSON.stringify(report, null, 2))
+    if (!report.passed) process.exitCode = 1
     return
   }
   if (options.mode === 'execute') {

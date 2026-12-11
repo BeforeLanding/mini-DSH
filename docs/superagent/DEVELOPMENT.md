@@ -1221,6 +1221,12 @@ mini-dsh orchestrate cleanup <rootId>
 
 不预设结果：若 R 不比 S 更快或更准，如实报告，并在 R-serial 对照下说明原因（例如准备开销、拆分失败）。
 
+#### 离线对照协议
+
+`pnpm eval:orchestrate --offline-controls` 使用 `orchestration-offline-controls-v1`。它在临时目录执行独立的工程对照并输出 JSON。每个用例有单独判决和可核验证据，任一失败时命令返回非零。脚本模型请求仅用于驱动管线，真实模型请求为零。原四臂评测协议继续提供冻结批次的校验与复算。
+
+写集重叠对照将同一注册文件分给两个子任务。明确依赖时计划被分为两波次，独立同波次时实际编排在启动 attempt 前拒绝。
+
 #### 历史批次的委派观测
 
 `eval-orchestration-report` 按冻结 manifest 的 `runOrder` 与 `run.json.runId` 对齐，再核对唯一父会话目录及 `session/start.meta` 中的评测来源和运行标识。v1 的 D 组配置按协议推导，R 与 R-serial 没有同类父会话。报告分开给出计划分母、日志完整分母及有发起的运行数。

@@ -45,7 +45,10 @@ test('offline validation runs the verifier positive/negative cases with zero pro
 
 test('paid execution needs its full argument set and exactly one mode is chosen', () => {
   assert.deepEqual(parseEvalArgs(['--validate-only', '--model', 'scripted/test'], {}), { mode: 'validate-only', model: 'scripted/test' })
-  assert.throws(() => parseEvalArgs([], {}), /exactly one of --validate-only, --plan-only, --rehearse or --execute/)
+  assert.throws(() => parseEvalArgs([], {}), /exactly one of/)
+  assert.throws(() => parseEvalArgs(['--offline-controls', '--execute'], {}), /exactly one of/)
+  assert.throws(() => parseEvalArgs(['--offline-controls', '--model', 'real'], {}), /uses scripted/)
+  assert.deepEqual(parseEvalArgs(['--offline-controls'], { MINI_DSH_EVAL_MODEL: 'real' }), { mode: 'offline-controls', model: 'scripted/controls' })
   assert.throws(() => parseEvalArgs(['--execute'], {}), /requires --manifest, --evidence-root and --max-usd/)
   assert.throws(() => parseEvalArgs(['--validate-only', '--bogus'], {}), /unknown argument/)
   assert.deepEqual(parseEvalArgs(['--validate-only'], { MINI_DSH_EVAL_MODEL: 'env/model' }), { mode: 'validate-only', model: 'env/model' })
