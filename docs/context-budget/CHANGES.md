@@ -18,6 +18,14 @@
 
 追加检查活跃日志：旧 inspect 将已落盘意图立即计为已派发和用量缺失。新增用例按两次文件快照核对，现将意图计为已准备，直到派发边界落盘才记尝试及未知用量。
 
+### 第二阶段 M2 · Windows 本机 shell（2026-12-12）
+
+工具此前优先用 Git Bash，worktree prepare/整合验收直接用 PATH 中的 `bash`，会进入 WSL。统一为本机解析器，Windows 选择 Git for Windows 的绝对路径，可从标准、用户级或带安装标志的自定义 PATH 发现。显式指定优先。Bash 工具继续使用 `-lc`，宿主编排用 `-c`；POSIX 仍分别使用 Bash 与 `/bin/sh`。明确配置的 Docker/WSL 等注入执行器仍由各自适配器选择后端。
+
+旧代码显式解释器缺失只返回 ENOENT，新红绿测试验证结构化错误与补救提示。命令的审批、目录复查、环境筛选、超时和有界输出继续由原路径处理。验收 artifact 记录解释器选择，成功工具结果的 wire 格式保留。
+
+Windows 正常权限默认 PATH 定向 28/28，Git Bash 优先 4/4，WSL 启动器优先 4/4。默认 PATH 全量 `node --test --test-concurrency=4 'dist/test/*.test.js'` 743 项，713 通过、0 失败、30 平台条件跳过，覆盖 M1 的全量复验。TypeScript 构建、280 产物语法、312 文件 Biome 通过。POSIX 选择有模拟测试，本轮尚未执行 Linux 全量。系统 PATH 未修改。
+
 ### ET 收尾：零付费端到端报告 `pnpm eval:report-orchestration`（2026-11-11）
 
 新增薄入口 `scripts/eval-orchestration-report.ts`：`pnpm eval:report-orchestration -- --evidence-root <批次目录> [--public-sample <json>] [--out <新文件>]`。从历史证据目录出发——计划取自冻结 manifest 的 `runOrder`（不是今天的 `assembleRunMatrix`），记录取自 `runs/*/run.json`——重算各臂的交付率、可评分成功率（各带 Wilson 区间）与覆盖（未执行、infrastructure、grader_error、missing_evidence），并核对：manifest 的计划等于 tasks × arms × repeats；run 记录可读且无重复/计划外；每条计划内 trial 都有 pass/fail 判决；与原 `report.json` 的计数和各臂通过数一致；给定公开样例时 manifest 与 report 的 sha256 和各臂通过数一致；历史重评分（独立记录）符合预期、无 unknown，且至少有一个重评分样本属于本批次。任一检查失败，命令输出原因并以非零退出；`--out` 只写新文件（已存在则报错），不写入证据目录。输出同时带三条标注：批次存在规格不对称（S/D 与 R 的通过率不得比作能力）、R/R-serial 用固定计划（结论限定为给定计划下的编排执行）、重评分只证明 grader 判决如旧而不证明新版 Agent 不再犯错。

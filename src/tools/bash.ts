@@ -2,7 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import fs from 'node:fs'
 import path from 'node:path'
 import { positiveLimit } from '../core/bounded-text.js'
-import { runCommand, commandFailed, type CommandResult, type CommandOptions } from '../core/command-runner.js'
+import { commandFailed, type CommandResult, type CommandOptions } from '../core/command-runner.js'
+import { runHostShell } from '../core/host-shell.js'
 import { TaskVerification, verificationFiles } from '../core/task-verification.js'
 import { isRecord } from '../core/event-store.js'
 import type { SessionRuntime } from '../core/session-runtime.js'
@@ -15,8 +16,6 @@ export function apply(ctx: Context, config: { executable?: string; workspace?: s
   const timeoutMs = positiveLimit(config.timeoutMs, 30_000, 'timeoutMs', 2_147_483_647)
   const maxVerificationFiles = positiveLimit(config.maxVerificationFiles, 100, 'maxVerificationFiles', 10000)
   const maxVerificationFileBytes = positiveLimit(config.maxVerificationFileBytes, 1024 * 1024, 'maxVerificationFileBytes')
-  const gitBash = path.join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git', 'bin', 'bash.exe')
-  const executable = config.executable ?? (process.platform === 'win32' && fs.existsSync(gitBash) ? gitBash : 'bash')
   ctx.effect(() => ctx.tools.register({
     name: 'bash', description: 'Run a bounded foreground bash command after approval. Optional cwd must be an existing workspace directory. Returns structured exit/status, duration and separate stdout/stderr; large logs may have refs for read_tool_result. To record a check, explicitly pass verification.files as workspace-relative file paths (include relevant sources, tests and config). Evidence covers only these files and this command; exit zero does not establish task acceptance.',
     exposeErrors: true,
@@ -52,7 +51,7 @@ export function apply(ctx: Context, config: { executable?: string; workspace?: s
       exec.signal.throwIfAborted()
       ctx.sandbox.assertCommand(command)
       if (resolveCwd() !== directory) throw new Error('cwd changed before command execution')
-      const result = await (config.commandRunner ?? runCommand)({ executable, args: ['-lc', command], command, cwd: directory, signal: exec.signal, maxCaptureBytes, timeoutMs, env: config.env })
+      const { result } = await runHostShell({ shell: 'bash', executable: config.executable, command, cwd: directory, signal: exec.signal, maxCaptureBytes, timeoutMs, env: config.env }, config.commandRunner)
       if (journal && verificationId && paths) {
         // Cancelled collection must not bypass the signal to perform fresh file reads.
         const after = exec.signal.aborted ? paths.map(file => ({ path: file, error: 'cancelled; post-check file version unavailable' })) : await verificationFiles(paths, file => ctx.sandbox.resolvePath(file), maxVerificationFileBytes, exec.signal, true)

@@ -10,12 +10,29 @@ import * as systemPrompt from '../src/plugins/system-prompt.js'
 import * as bash from '../src/tools/bash.js'
 import type { CommandResult } from '../src/core/command-runner.js'
 
-async function boot(workspace: string, autoApprove = true) {
+async function boot(workspace: string, autoApprove = true, config?: Parameters<typeof bash.apply>[1]) {
   const root = new Context()
   await root.plugin(tools); await root.plugin(systemPrompt)
-  await root.plugin(sandbox, { workspace, autoApprove }); await root.plugin(bash)
+  await root.plugin(sandbox, { workspace, autoApprove }); await root.plugin(bash, config)
   return root
 }
+
+test('unavailable explicit Bash reports the selected interpreter and how to recover', async t => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'bash-missing-'))
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const executable = path.join(workspace, 'Missing Bash', 'bash.exe')
+  const root = await boot(workspace, true, { executable })
+  try {
+    const result = await root.tools.execute('bash', { command: 'echo ran > marker' })
+    const value = result.value as CommandResult
+    assert.equal(result.isError, true)
+    assert.equal(value.status, 'spawn_error')
+    assert.equal(value.exitCode, null)
+    assert.ok(value.error?.includes(executable))
+    assert.match(value.error ?? '', /check the interpreter path/i)
+    await assert.rejects(fs.access(path.join(workspace, 'marker')))
+  } finally { await root.fiber.dispose() }
+})
 
 test('Bash structured result retains failures, validates cwd and disposes', async () => {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'bash-cwd-'))

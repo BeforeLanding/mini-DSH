@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { runCommand } from '../core/command-runner.js'
+import { runHostShell } from '../core/host-shell.js'
 import { utf8Prefix } from '../core/tool-result-store.js'
 import { writeArtifact } from './store.js'
 import type { FaultInjector } from './faults.js'
@@ -26,13 +26,13 @@ export async function verifyIntegration(input: VerifyInput) {
   for (const command of commands) {
     const timeoutMs = input.timeoutMs ?? 600_000
     const signal = input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
-    const result = await runCommand({
-      executable: process.platform === 'win32' ? 'bash' : '/bin/sh', args: ['-c', command], command,
+    const { executable, result } = await runHostShell({
+      shell: 'sh', command,
       cwd: input.worktree, signal, timeoutMs, maxCaptureBytes: 64 * 1024,
     })
     const exitCode = result.status === 'exited' ? result.exitCode : null
     const artifact = await writeArtifact(path.join(input.store.directory, 'artifacts'), {
-      head: input.head, tree: input.tree, command, cwd: input.worktree, status: result.status,
+      head: input.head, tree: input.tree, command, cwd: input.worktree, executable: executable ?? null, status: result.status,
       exitCode, signal: result.signal, durationMs: result.durationMs,
       stdout: bounded(result.stdout.text), stdoutTruncated: result.stdout.truncated,
       stderr: bounded(result.stderr.text), stderrTruncated: result.stderr.truncated,

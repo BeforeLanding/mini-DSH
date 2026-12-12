@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { commandFailed, runCommand } from '../core/command-runner.js'
+import { commandFailed } from '../core/command-runner.js'
+import { runHostShell } from '../core/host-shell.js'
 import { assertRootId } from './store.js'
 import {
   branchExists, deleteBranch, headCommit, listBranches, statusPorcelain, worktreeAdd,
@@ -90,13 +91,13 @@ export class WorktreeManager {
     if (!command) return
     const timeoutMs = this.options.prepareTimeoutMs ?? 600_000
     const signal = this.options.signal ? AbortSignal.any([this.options.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
-    const result = await runCommand({
-      executable: process.platform === 'win32' ? 'bash' : '/bin/sh', args: ['-c', command], command,
+    const { executable, result } = await runHostShell({
+      shell: 'sh', command,
       cwd: worktree, signal, timeoutMs,
     })
     if (commandFailed(result)) {
       const detail = result.stderr.text.trim().slice(0, 1024) || result.error
-      throw new Error(`prepare command failed (${result.status}${result.exitCode === null ? '' : ` ${result.exitCode}`})${detail ? `: ${detail}` : ''}`)
+      throw new Error(`prepare command failed (${result.status}${result.exitCode === null ? '' : ` ${result.exitCode}`})${executable ? ` using ${JSON.stringify(executable)}` : ''}${detail ? `: ${detail}` : ''}`)
     }
   }
   // 只清理本根任务目录下的 worktree 与 mini-dsh/<root8>/* 分支；不碰用户检查出的分支。
