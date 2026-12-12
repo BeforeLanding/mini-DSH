@@ -44,6 +44,12 @@ Windows 正常权限默认 PATH 定向 28/28，Git Bash 优先 4/4，WSL 启动�
 
 M3 后首次 Windows 全量 750 项，719 通过、30 跳过、1 失败。失败为跨二次 cherry-pick 崩溃用例，隔离在默认 PATH 连续重跑四次均通过。完整复验见第二阶段收尾。
 
+### 第二阶段 M5 · 工程案例与架构收尾（2026-12-12）
+
+补充架构中意图、预留、派发、拒绝、部分流、结算与旧日志恢复表，编写五个包含最小复现或历史证据的案例，更新五分钟展示和文档索引。修正阶段四新报告漏入专题索引的问题。链接、索引、关键代码锚点和进度格式专项通过。编排工作树的验收命令可能改变 tracked 内容，阶段一证据及下一步在案例中保留。
+
+最终正常 Windows 用户权限、默认 PATH 下确认固定 pnpm 11.22.0。`pnpm check` 通过（类型、构建及 284 文件语法），`pnpm lint` 通过（317 文件），`pnpm test` 共 751 项，721 通过、0 失败、30 条平台条件跳过。同步索引后、增加最后一条组截止用例前另有 750 项全量通过（720/0/30）。早先两次全量各有一次不同的编排恢复或验收测试失败，最终全量未复现，原因未确认。WSL 六份历史冻结文件哈希仍匹配。未运行 Linux Node 全量、官方 Docker 重评分或新增付费模型调用。
+
 ### ET 收尾：零付费端到端报告 `pnpm eval:report-orchestration`（2026-11-11）
 
 新增薄入口 `scripts/eval-orchestration-report.ts`：`pnpm eval:report-orchestration -- --evidence-root <批次目录> [--public-sample <json>] [--out <新文件>]`。从历史证据目录出发——计划取自冻结 manifest 的 `runOrder`（不是今天的 `assembleRunMatrix`），记录取自 `runs/*/run.json`——重算各臂的交付率、可评分成功率（各带 Wilson 区间）与覆盖（未执行、infrastructure、grader_error、missing_evidence），并核对：manifest 的计划等于 tasks × arms × repeats；run 记录可读且无重复/计划外；每条计划内 trial 都有 pass/fail 判决；与原 `report.json` 的计数和各臂通过数一致；给定公开样例时 manifest 与 report 的 sha256 和各臂通过数一致；历史重评分（独立记录）符合预期、无 unknown，且至少有一个重评分样本属于本批次。任一检查失败，命令输出原因并以非零退出；`--out` 只写新文件（已存在则报错），不写入证据目录。输出同时带三条标注：批次存在规格不对称（S/D 与 R 的通过率不得比作能力）、R/R-serial 用固定计划（结论限定为给定计划下的编排执行）、重评分只证明 grader 判决如旧而不证明新版 Agent 不再犯错。

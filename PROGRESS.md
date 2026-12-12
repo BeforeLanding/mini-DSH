@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 第二阶段在 `improve/auditable-harness-phase2` 执行。派发准入、持久化边界、共享账本冷却、请求轨迹归属和 Windows 宿主解释器已验收。正常默认 PATH 全量 743 项，713 通过、30 条平台条件跳过。当前推进历史评测与离线停止规则。 [任务与验收](docs/context-budget/TASKS.md#可审计-harness-第二阶段2026-12-12)
+- 第二阶段在 `improve/auditable-harness-phase2` 交付。逐次预算、持久化派发、共享账本与 Windows 命令完成专项验收。正常默认 PATH 下 `pnpm test` 最终 751 项，721 通过、30 条平台条件跳过。实验侧加入双产物快照、历史 270 次评测复算、180 条轨迹的离线规则比较，以及五个答辩案例。历史外部适配器和官方重评分未迁移或执行，生产停止策略保持原样。 [任务与验收](docs/context-budget/TASKS.md#可审计-harness-第二阶段2026-12-12) · [工程案例](docs/HARNESS-CASES.md)
 
 - **协作加固步骤 4 已完成离线验收。** `pnpm eval:orchestrate --offline-controls` 覆盖写集重叠、Git 冲突恢复、多源委派、最小修复和误导性摘要。组合反例通过公开检查，在 `st-3` 被隐藏验收拒绝。batch-01 冻结证据复算一致。[验证记录](docs/superagent/CHANGES.md#协作加固离线误导性摘要2026-12-11)
 

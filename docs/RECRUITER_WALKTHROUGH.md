@@ -12,6 +12,8 @@
 
 以上演示命令无需模型密钥；依赖首次安装可能访问包注册表。`pnpm start` 或已安装的 `mini-dsh` 进入交互模式时需要 `DEEPSEEK_API_KEY`，实际对话可能产生费用。本地 tarball 安装已在 Windows 验证，Linux 由 CI 的 `package-install` job 验证，npm 尚未发布；macOS 安装未验证。
 
+第二阶段答辩可选 [五个案例](HARNESS-CASES.md) 中的两个。先展示重试 cap 和未派发重放，再用 Matplotlib 与 scikit-learn 对照提前停止的代价。简历可把“恢复了哪些状态”“做了何种受控故障注入”“历史评测复算和产物差异”写成可核实成果。教程基线与提交史见 [NOTICE](../NOTICE)，个人设计、实现和验证贡献由本人确认。此阶段开发分支的行为与历史发布版分别说明。
+
 ## 三项有证据支持的工程贡献
 
 1. **可恢复事件链与只读检查。** [event-store.ts](../src/core/event-store.ts)、[session-runtime.ts](../src/core/session-runtime.ts) 保存并重建 JSONL 状态；[session-inspect.ts](../src/core/session-inspect.ts) 对已有日志做有界、脱敏的只读汇总。可用上面的 `inspect` 演示，故障边界见 [使用指南](USAGE.md#只读检查会话日志)。

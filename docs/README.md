@@ -7,12 +7,14 @@
 - [ARCHITECTURE](ARCHITECTURE.md) — 事件溯源、请求投影、压缩、工具、MCP 与隔离。
 - [DECISIONS](context-budget/DECISIONS.md) — 五条核心选择的替代方案、代码锚点与测试锚点。
 - [CASES](CASES.md) — 重试边界、命令尾部与成本口径三个工程案例。
+- [HARNESS-CASES](HARNESS-CASES.md) — 逐尝试预算、崩溃一致性、补丁回收、验证边界和长尾 Token 五个案例。
 - [USAGE](USAGE.md) — CLI 命令、预算与恢复、配置来源、日志检查及本地安装。
 
 ## 验收与证据
 
 - [DELIVERY-20261030](DELIVERY-20261030.md) — 当前源码的版本、离线检查、跨平台 CI 与仓库外安装验收。
 - [SWE-BENCH-RESULTS](SWE-BENCH-RESULTS.md) — SWE-bench Verified 三臂对照：90 道未参与调参的题上的结果、配对检验、成本与限制。
+- [SWE-SHADOW-STOP](context-budget/SWE-SHADOW-STOP.md) — 已曝光轨迹的三种离线停止规则、反例和适用边界。
 - [EVALUATION](EVALUATION.md) — 证据分级、合成样例、校验和与成本口径；不把机制证据当能力分数。
 - [RESULTS](RESULTS.md) — 两条合成轨迹及其离线复算。
 - [COMPONENT-OPTIMIZATION](COMPONENT-OPTIMIZATION.md) — 三项组件的离线前后对照与复跑命令。
