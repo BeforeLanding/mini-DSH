@@ -26,6 +26,12 @@
 
 Windows 正常权限默认 PATH 定向 28/28，Git Bash 优先 4/4，WSL 启动器优先 4/4。默认 PATH 全量 `node --test --test-concurrency=4 'dist/test/*.test.js'` 743 项，713 通过、0 失败、30 平台条件跳过，覆盖 M1 的全量复验。TypeScript 构建、280 产物语法、312 文件 Biome 通过。POSIX 选择有模拟测试，本轮尚未执行 Linux 全量。系统 PATH 未修改。
 
+### 第二阶段 M3a · 统一工作区快照（2026-12-12）
+
+旧导出在工作区实际执行 `git add -A`。回归先观察到真实 index 多了 `input.txt`。新实验 helper 以冻结 Git base 和临时 index 导出二进制兼容的共同快照。原生、空、缺失、不可用和评分输入有明确来源，证据目录在工作区外，使用排除清单及 SHA-256。宿主等待生产者停止，Docker 停止后保留 bind mount，到工件回收完成才可释放目录。
+
+严格构建及 14 项专项验收通过。覆盖正常原生提交和 SIGTERM 后等价快照、生产者仍活跃不回收、改后崩溃、预算停止仍有正确候选、错误补丁仍由评分拒绝、空与不可用区分、增删和二进制变更、真实 index、排除项及字节篡改。当前实验 runner 已接快照，真实外部 runner 仍位于冻结实验提交，仅通过独立进程夹具验证它需要实现的接口。
+
 ### ET 收尾：零付费端到端报告 `pnpm eval:report-orchestration`（2026-11-11）
 
 新增薄入口 `scripts/eval-orchestration-report.ts`：`pnpm eval:report-orchestration -- --evidence-root <批次目录> [--public-sample <json>] [--out <新文件>]`。从历史证据目录出发——计划取自冻结 manifest 的 `runOrder`（不是今天的 `assembleRunMatrix`），记录取自 `runs/*/run.json`——重算各臂的交付率、可评分成功率（各带 Wilson 区间）与覆盖（未执行、infrastructure、grader_error、missing_evidence），并核对：manifest 的计划等于 tasks × arms × repeats；run 记录可读且无重复/计划外；每条计划内 trial 都有 pass/fail 判决；与原 `report.json` 的计数和各臂通过数一致；给定公开样例时 manifest 与 report 的 sha256 和各臂通过数一致；历史重评分（独立记录）符合预期、无 unknown，且至少有一个重评分样本属于本批次。任一检查失败，命令输出原因并以非零退出；`--out` 只写新文件（已存在则报错），不写入证据目录。输出同时带三条标注：批次存在规格不对称（S/D 与 R 的通过率不得比作能力）、R/R-serial 用固定计划（结论限定为给定计划下的编排执行）、重评分只证明 grader 判决如旧而不证明新版 Agent 不再犯错。

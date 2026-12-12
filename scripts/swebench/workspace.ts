@@ -106,8 +106,3 @@ export async function prepareDockerWorkspace(options: { image: string; baseCommi
     }
   }
 }
-
-export function exportPatch(workspace: string, baseCommit: string) {
-  execFileSync('git', ['add', '-A'], { cwd: workspace, timeout: 60_000 })
-  return raw('git', ['diff', '--cached', '--binary', baseCommit], workspace)
-}

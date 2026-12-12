@@ -17,7 +17,9 @@ import {
 import type { EpisodeStatus, SwebenchArm, SwebenchInstance, SwebenchPrediction, SwebenchRunManifest } from './protocol.js'
 import { buildReport, writeReport } from './report.js'
 import type { SwebenchEpisodeResult, SwebenchScoreResult, SwebenchScores } from './report.js'
-import { exportPatch, prepareDockerWorkspace, prepareFixtureWorkspace, removeContainerIfPresent } from './workspace.js'
+import { collectEpisodePatchArtifacts, readWorkspacePatchForScoring } from './patch-artifacts.js'
+import type { EpisodePatchArtifacts } from './patch-artifacts.js'
+import { prepareDockerWorkspace, prepareFixtureWorkspace, removeContainerIfPresent } from './workspace.js'
 
 // R10 执行器：复用 createHarness、官方预测格式与独立判分通道。它不替用户决定模型、价格或授权；
 // 冻结文件里缺任何一项就拒绝执行。正式批次与开发批次共用同一实现，但题号、顺序与上限分别冻结。
@@ -139,25 +141,25 @@ export async function runSwebenchBatch(options: RunBatchOptions) {
       if (!arm || !instance) throw new Error(`schedule references unknown arm/instance: ${entry.armId}/${entry.instanceId}`)
       const episodeDirectory = path.join(options.evidenceRoot, 'episodes', sanitizeName(entry.instanceId), sanitizeName(arm.id))
       await fs.mkdir(episodeDirectory, { recursive: true })
-      const patchPath = path.join(episodeDirectory, 'patch.diff')
+      const workspace = path.join(episodeDirectory, 'workspace')
       let eventsPath: string | undefined, sessionId: string | undefined
       let status: EpisodeStatus = 'infrastructure', error: string | undefined
       let costUsd: number | undefined, usageUnknown = true
       let counters = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, modelRequests: 0, toolCalls: 0, activeDurationMs: 0 }
-      let patch = ''
+      let baseCommit: string | undefined
+      let patchArtifacts: EpisodePatchArtifacts | undefined
+      let writersStopped = false
       let dockerWorkspace: Awaited<ReturnType<typeof prepareDockerWorkspace>> | undefined
       const began = now()
       try {
         if (!options.adapterFor && arm.system === 'external') {
           throw new Error(`external arm ${arm.id} is configured but this runner does not execute external baselines; provide the same-model baseline command and a dedicated adapter before the formal batch`)
         }
-        const workspace = path.join(episodeDirectory, 'workspace')
         if (options.backend === 'docker') {
           // 中断恢复时只清理本批次命名规则下的残留；不执行中断 episode，保留其 infrastructure 记录。
           removeContainerIfPresent(`mini-dsh-run-${sanitizeName(options.batchId)}-${index}`)
           removeContainerIfPresent(`mini-dsh-export-${sanitizeName(options.batchId)}-${index}`)
         }
-        let baseCommit: string
         if (options.backend === 'fixture') {
           baseCommit = await prepareFixtureWorkspace(path.join(options.fixtureRoot!, entry.instanceId), workspace)
         } else {
@@ -198,8 +200,6 @@ export async function runSwebenchBatch(options: RunBatchOptions) {
             usageUnknown = usage.unknown
             if (usage.unknown && usage.reason) error = error ?? `usage unknown: ${usage.reason}`
           }
-          patch = exportPatch(workspace, baseCommit)
-          await fs.writeFile(patchPath, patch)
           await harness.root.sessions.flush(session.id)
         } finally {
           await harness.root.sessions.close().catch(cause => { status = 'infrastructure'; error = error ?? `session store close failed: ${String(cause)}` })
@@ -208,14 +208,35 @@ export async function runSwebenchBatch(options: RunBatchOptions) {
       } catch (cause) {
         status = 'infrastructure'
         error = cause instanceof Error ? cause.message : String(cause)
-        await fs.writeFile(patchPath, patch).catch(() => {})
       } finally {
-        dockerWorkspace?.cleanup()
+        // Stopping Docker ends container writers but retains the bind-mounted host workspace.
+        try {
+          dockerWorkspace?.cleanup()
+          writersStopped = options.backend === 'fixture' || dockerWorkspace !== undefined
+        } catch {
+          status = 'infrastructure'
+          error ??= 'candidate container could not be confirmed stopped'
+        }
       }
-      const record: SwebenchEpisodeResult = { instanceId: entry.instanceId, armId: arm.id, status, resolved: false, emptyPatch: patch.trim().length === 0,
+      if (baseCommit) {
+        try {
+          patchArtifacts = await collectEpisodePatchArtifacts({ workspace, episodeDirectory, patchBase: baseCommit, writersStopped })
+        } catch {
+          error ??= 'workspace snapshot contract could not be established'
+        }
+      }
+      const snapshot = patchArtifacts?.workspaceSnapshot
+      const patchPath = snapshot && snapshot.status !== 'unavailable'
+        ? path.relative(options.evidenceRoot, path.join(episodeDirectory, snapshot.path)) : undefined
+      if (!patchPath) {
+        status = 'infrastructure'
+        error ??= 'workspace snapshot unavailable'
+      }
+      const record: SwebenchEpisodeResult = { instanceId: entry.instanceId, armId: arm.id, status, resolved: false, emptyPatch: snapshot?.status === 'empty',
         ...(costUsd === undefined ? {} : { costUsd }), usageUnknown, inputTokens: counters.inputTokens, outputTokens: counters.outputTokens,
         cacheReadTokens: counters.cacheReadTokens, durationMs: Math.max(0, now() - began), modelRequests: counters.modelRequests, toolCalls: counters.toolCalls,
-        ...(sessionId ? { sessionId } : {}), ...(eventsPath ? { eventsPath } : {}), patchPath: path.relative(options.evidenceRoot, patchPath), ...(error ? { error } : {}) }
+        ...(sessionId ? { sessionId } : {}), ...(eventsPath ? { eventsPath } : {}),
+        ...(patchPath ? { patchPath } : {}), ...(patchArtifacts ? { patchArtifacts } : {}), ...(error ? { error } : {}) }
       await fs.writeFile(path.join(episodeDirectory, 'episode.json'), JSON.stringify({ ...record, workspace: path.relative(options.evidenceRoot, path.join(episodeDirectory, 'workspace')),
         ...(dockerWorkspace ? { container: dockerWorkspace.evidence } : {}) }, null, 2) + '\n')
       await runHandle.write(JSON.stringify(record) + '\n')
@@ -233,9 +254,18 @@ export async function runSwebenchBatch(options: RunBatchOptions) {
     if (!records.some(record => record.armId === arm.id)) continue
     const runId = `${sanitizeName(options.batchId)}-${sanitizeName(arm.id)}`
     scores.runIds[arm.id] = runId
-    const predictions: SwebenchPrediction[] = await Promise.all(records.filter(record => record.armId === arm.id).map(async record => ({
-      instance_id: record.instanceId, model_name_or_path: `mini-dsh-${sanitizeName(arm.id)}`,
-      model_patch: await fs.readFile(path.join(options.evidenceRoot, record.patchPath), 'utf8') })))
+    const predictions: SwebenchPrediction[] = []
+    for (const record of records.filter(value => value.armId === arm.id)) {
+      try {
+        if (!record.patchPath) throw new Error('workspace snapshot unavailable')
+        const modelPatch = await readWorkspacePatchForScoring(path.join(options.evidenceRoot, record.patchPath), record.patchArtifacts?.workspaceSnapshot)
+        predictions.push({ instance_id: record.instanceId, model_name_or_path: 'mini-dsh-' + sanitizeName(arm.id), model_patch: modelPatch })
+      } catch {
+        scores.results.push({ armId: arm.id, instanceId: record.instanceId, resolved: false, classification: 'error', scoreRunId: runId })
+        stopReason ??= 'scoring_artifact_unavailable'
+      }
+    }
+    if (predictions.length === 0) continue
     try {
       if (options.scoring === 'official') {
         const scoredInstances = batchManifest.instances.filter(instance => predictions.some(prediction => prediction.instance_id === instance.instance_id))
