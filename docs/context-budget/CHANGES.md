@@ -36,6 +36,12 @@ Windows 正常权限默认 PATH 定向 28/28，Git Bash 优先 4/4，WSL 启动�
 
 从六份校验通过的冻结文件、三臂评分报告和现存工作区生成 270 行受限逐题数据，官方通过集和空补丁集逐臂一致。独立 `node dist/scripts/swebench/recompute-history.js` 复算 57/61/74、Wilson 区间及全 90 对的 exact McNemar，区分未提交预测和工作区留存候选。专项历史测试和 docs-links 3 项通过，覆盖正常、缺失 usage、错配 ID 与误写重评分字段。保留历史原评分，尚未重评分。现有 Docker daemon/integration 不可用，精确镜像缓存未确认，无下载或模型请求。
 
+### 第二阶段 M4 · 历史轨迹影子规则（2026-12-12）
+
+工具先按前缀回放判据，再独立连接最终版本与评分。Windows `python -B scripts/swebench/test-shadow-stop.py` 7/7 通过；WSL 真实回放 full/minimal 180 条，provider 用量关联覆盖 180/180，未执行模型和评分。宽松、版本匹配直接验证、明确红转绿分别对 full 的 78、17、1 条提出停止；仍有 9、4、1 条候选匹配最终未通过内容。Matplotlib 两条规则错误接受，scikit-learn 宽松规则能标出 319,882 token 的历史后缀，严格规则弃权。保留负结果，生产默认不启用。 [实验详解](SWE-SHADOW-STOP.md)
+
+M3 后首次 Windows 全量 750 项，719 通过、30 跳过、1 失败。失败为跨二次 cherry-pick 崩溃用例，隔离在默认 PATH 连续重跑四次均通过。完整复验见第二阶段收尾。
+
 ### ET 收尾：零付费端到端报告 `pnpm eval:report-orchestration`（2026-11-11）
 
 新增薄入口 `scripts/eval-orchestration-report.ts`：`pnpm eval:report-orchestration -- --evidence-root <批次目录> [--public-sample <json>] [--out <新文件>]`。从历史证据目录出发——计划取自冻结 manifest 的 `runOrder`（不是今天的 `assembleRunMatrix`），记录取自 `runs/*/run.json`——重算各臂的交付率、可评分成功率（各带 Wilson 区间）与覆盖（未执行、infrastructure、grader_error、missing_evidence），并核对：manifest 的计划等于 tasks × arms × repeats；run 记录可读且无重复/计划外；每条计划内 trial 都有 pass/fail 判决；与原 `report.json` 的计数和各臂通过数一致；给定公开样例时 manifest 与 report 的 sha256 和各臂通过数一致；历史重评分（独立记录）符合预期、无 unknown，且至少有一个重评分样本属于本批次。任一检查失败，命令输出原因并以非零退出；`--out` 只写新文件（已存在则报错），不写入证据目录。输出同时带三条标注：批次存在规格不对称（S/D 与 R 的通过率不得比作能力）、R/R-serial 用固定计划（结论限定为给定计划下的编排执行）、重评分只证明 grader 判决如旧而不证明新版 Agent 不再犯错。
