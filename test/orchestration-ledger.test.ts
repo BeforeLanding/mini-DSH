@@ -128,3 +128,19 @@ test('the root wall deadline is enforced through an injected clock', async t => 
   await assert.rejects(group.reserve(scope('req-late')), /wall deadline/)
   assert.equal(group.stopReason, 'timeout')
 })
+
+test('cancellation in shared cooldown releases a reservation before its dispatch boundary', async t => {
+  const { store } = await temporary(t)
+  const abort = new AbortController()
+  const group = await TaskGroupBudgetCoordinator.openJournal(new OrchestrationGroupJournal(store),
+    { ...POLICY, maxModelRequests: 8 }, () => 1000, async () => { abort.abort() })
+  group.noteRateLimit(500)
+  await assert.rejects(group.dispatch({
+    system: 'test', maxOutputTokens: 32, signal: abort.signal,
+    dispatchScope: { sessionId: SESSION, taskId: 'task', runId: 'run', requestId: 'in-cooldown' },
+  }, { agentId: 'worker', root: false }, async () => { assert.fail('cancelled cooldown was dispatched') }))
+  const events = await store.read()
+  assert.equal(events.some(event => event.type === 'group/model-dispatched'), false)
+  assert.equal(group.snapshot().outstandingTokens, 0)
+  assert.equal(group.snapshot().blockingUnknown, false)
+})

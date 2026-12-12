@@ -228,15 +228,29 @@ export class TaskGroupBudgetCoordinator {
     request.signal?.throwIfAborted()
     const input = estimateInput(request), reserve = input + Math.max(2048, Math.ceil(input * 0.1)) + (request.maxOutputTokens ?? 16384)
     await this.reserve({ ...scope, ...identity, purpose: request.purpose ?? 'main', reserve })
-    try { await this.dispatched(scope.requestId) } catch (error) { await this.release(scope.requestId); throw error }
     const signal = AbortSignal.any([this.#abort.signal, AbortSignal.timeout(Math.max(1, this.start.deadline - this.now())), ...(request.signal ? [request.signal] : [])])
-    if (signal.aborted) { await this.release(scope.requestId); throw new ModelNotDispatchedError('cancelled before provider invocation', 'other_limit') }
-    try { await this.#waitCooldown(signal) } catch (error) { await this.release(scope.requestId); throw error }
+    try {
+      signal.throwIfAborted()
+      await this.#waitCooldown(signal)
+      signal.throwIfAborted()
+      await this.dispatched(scope.requestId)
+      signal.throwIfAborted()
+    } catch (error) {
+      await this.release(scope.requestId)
+      throw error
+    }
+    let entered = false
+    const boundary = request.dispatchBoundary
+    const guardedRequest = { ...request, signal, ...(boundary ? { dispatchBoundary: {
+      prepare: () => boundary.prepare(),
+      entered: () => { entered = true; boundary.entered() },
+    } } : {}) }
     try {
       const response = await new Promise<ChatResponse>((resolve, reject) => {
         const abort = () => reject(new ModelStreamError('group request cancelled; provider usage unknown', { complete: false }))
         signal.addEventListener('abort', abort, { once: true })
-        void invoke({ ...request, signal }).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort)).catch(() => {})
+        if (!boundary) entered = true
+        void invoke(guardedRequest).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort)).catch(() => {})
       })
       await this.settle(scope.requestId, response.usage)
       const state = this.snapshot()
@@ -251,7 +265,7 @@ export class TaskGroupBudgetCoordinator {
         // 两者都没有可信 usage，但只有崩溃需要在恢复时人工确认。
         const crashed = this.#crashed || signal.aborted && (signal.reason as { name?: unknown } | undefined)?.name === 'SimulatedCrash'
         // provider 明确以 429 拒绝时没有可计费用量：释放预留，让 Loop 的退避重试在冷却后继续。
-        if (error instanceof ModelNotDispatchedError || rateLimited) await this.release(scope.requestId)
+        if (!entered || error instanceof ModelNotDispatchedError || rateLimited) await this.release(scope.requestId)
         else await this.settle(scope.requestId, error instanceof ModelStreamError ? error.partial.usage : undefined, crashed ? 'crash' : signal.aborted ? 'cancel' : 'no_usage')
       }
       throw error
