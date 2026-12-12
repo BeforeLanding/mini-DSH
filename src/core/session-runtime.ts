@@ -75,14 +75,29 @@ export class SessionRuntime {
                 : { kind: 'declined', reason: 'unclosed' }
             this.append(id, 'context/summary-end', { startSeq: event.seq, outcome }, event)
         }
+        const dispatched = new Set<string>(), rejected = new Set<string>(), used = new Set<string>(), ended = new Set<string>()
         for (const event of visible) {
-            if (event.type !== 'model/start' || visible.some(e => (e.type === 'model/usage' || e.type === 'model/rejected') && e.data.requestId === event.data.requestId)) continue
-            const chunks = visible.filter(e => e.type === 'model/fragment' && e.data.requestId === event.data.requestId)
-            const content = chunks.map(e => e.type === 'model/fragment' ? e.data.content : '').join('')
-            const reasoningContent = chunks.map(e => e.type === 'model/fragment' ? e.data.reasoningContent : '').join('')
-            this.append(id, 'model/usage', { taskId: event.data.taskId, runId: event.data.runId, requestId: event.data.requestId,
-                usage: estimateUsage(event.data.estimatedInputTokens ?? 256, { content, reasoningContent }) }, event)
-            if (!visible.some(e => e.type === 'model/end' && e.data.requestId === event.data.requestId)) this.append(id, 'model/end', { requestId: event.data.requestId, complete: false }, event)
+            if (event.type === 'model/dispatch') dispatched.add(event.data.requestId)
+            if (event.type === 'model/rejected') rejected.add(event.data.requestId)
+            if (event.type === 'model/usage') used.add(event.data.requestId)
+            if (event.type === 'model/end') ended.add(event.data.requestId)
+        }
+        for (const event of visible) {
+            if (event.type !== 'model/start') continue
+            const { requestId } = event.data
+            if (rejected.has(requestId) || ended.has(requestId)) continue
+            if (event.data.tracksDispatch && !dispatched.has(requestId)) {
+                this.append(id, 'model/rejected', { requestId, reason: 'interrupted' }, event)
+                continue
+            }
+            if (!used.has(requestId)) {
+                const chunks = visible.filter(e => e.type === 'model/fragment' && e.data.requestId === requestId)
+                const content = chunks.map(e => e.type === 'model/fragment' ? e.data.content : '').join('')
+                const reasoningContent = chunks.map(e => e.type === 'model/fragment' ? e.data.reasoningContent : '').join('')
+                this.append(id, 'model/usage', { taskId: event.data.taskId, runId: event.data.runId, requestId,
+                    usage: estimateUsage(event.data.estimatedInputTokens ?? 256, { content, reasoningContent }) }, event)
+            }
+            this.append(id, 'model/end', { requestId, complete: false }, event)
         }
         const state = this.latestRun(id)
         if (state?.status === 'running') this.finishRun(state, 'error')

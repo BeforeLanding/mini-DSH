@@ -74,6 +74,47 @@ test('manual summary obeys both request and active deadlines and closes its brac
     assert.equal(h.session.events.find(e => e.type === 'context/summary-end')?.data.outcome.kind, 'declined')
   }
 })
+
+test('cancellation during persisted model intent leaves no dispatch or estimated usage after recovery', async () => {
+  const h = harness(async () => { assert.fail('provider must not be invoked') })
+  const abort = new AbortController(), persisted: SessionEvent[] = []
+  h.sessions.attachStore(h.session.id, {
+    append: async event => {
+      persisted.push(structuredClone(event))
+      if (event.type === 'model/start') abort.abort()
+    },
+    read: async () => persisted,
+    close: async () => {},
+  })
+  await assert.rejects(h.agent.send('request', { signal: abort.signal }), /cancelled/)
+  assert.equal(persisted.filter(e => e.type === 'model/rejected').length, 1)
+  const restored = new SessionRuntime()
+  await restored.restore({ read: async () => persisted, append: async () => {}, close: async () => {} })
+  assert.equal(restored.latestRun(h.session.id)?.status, 'cancelled')
+  assert.equal(restored.latestRun(h.session.id)?.counters.modelRequests, 0)
+  assert.equal(restored.get(h.session.id).events.filter(e => e.type === 'model/usage').length, 0)
+})
+
+test('recovery distinguishes prepared, possibly dispatched and partially settled attempts', async () => {
+  const usage = { source: 'provider', uncertain: false, inputTokens: 30, outputTokens: 2, totalTokens: 32 } as const
+  const h = harness(async () => ({ content: 'done', usage }))
+  await h.agent.send('request')
+  const events = h.session.events
+  for (const [boundary, requests, expectedUsage] of [
+    ['model/start', 0, undefined], ['model/dispatch', 1, 'estimated'], ['model/usage', 1, 'provider'],
+  ] as const) {
+    const index = events.findIndex(event => event.type === boundary)
+    assert.ok(index >= 0, boundary)
+    const prefix = events.slice(0, index + 1)
+    const recovered = new SessionRuntime()
+    await recovered.restore({ read: async () => prefix, append: async () => {}, close: async () => {} })
+    const state = recovered.latestRun(h.session.id)
+    assert.equal(state?.status, 'error')
+    assert.equal(state?.counters.modelRequests, requests)
+    assert.deepEqual(state?.usage.map(entry => entry.source), expectedUsage ? [expectedUsage] : [])
+    assert.equal(recovered.get(h.session.id).events.filter(e => e.type === 'model/end').length, requests)
+  }
+})
 test('approval pauses active time but has a separate deadline', async () => {
   for (const expires of [false, true]) {
     const clock = new FakeClock(), entered = deferred<void>(), answer = deferred<boolean>()

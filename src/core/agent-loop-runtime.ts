@@ -11,7 +11,7 @@ import { TokenObservationCollector, applyTokenCalibration, calibrateTokenEstimat
 import { ModelStreamError, ProviderError, runErrorData } from './model-error.js'
 import { retryDelay, waitForRetry } from './retry-policy.js'
 import { systemClock } from './run-budget-runtime.js'
-import { ModelNotDispatchedError } from './model-dispatch.js'
+import { dispatchModelAttempt, ModelNotDispatchedError } from './model-dispatch.js'
 import { budgetNotice } from './run-guidance.js'
 import type { CompletionCheckInput } from './run-guidance.js'
 import type { BudgetPolicy, RunState, Usage, StopReason } from './budget.js'
@@ -230,27 +230,23 @@ export class AgentLoopRuntime {
                 control.check()
                 checkModelRequestLimit(state)
                 const attemptOutputTokens = control.outputAllowance(estimatedInputTokens) ?? 0
-                append(sessionId, 'model/start', { taskId: state.taskId, runId: state.runId, requestId: attemptRequestId,
-                    estimatedInputTokens: projection.rawEstimatedInputTokens, model: modelLabel, schemaDigest })
-                await control.wait(() => this.sessions.flush(sessionId))
-                control.check()
-                state.counters.modelRequests++
                 const journal = new StreamJournal(attemptRequestId, data => append(sessionId, 'model/fragment', data))
                 failureStage = 'model'
                 activeRequestId = attemptRequestId
                 try {
-                    response = await control.waitForModel(() => this.llm.chat({
-                        purpose: 'main', maxOutputTokens: attemptOutputTokens, system, messages, tools: schemas, signal: control.signal,
-                        dispatchScope: { sessionId, taskId: state.taskId, runId: state.runId, requestId: attemptRequestId },
-                        onReasoning: chunk => { if (control.signal.aborted || journal.closed) return; journal.add('reasoning', chunk); onReasoning?.(chunk) },
-                        onContent: chunk => { if (control.signal.aborted || journal.closed) return; journal.add('content', chunk); onContent?.(chunk) },
-                    }, agent.model))
+                    response = await dispatchModelAttempt({
+                        sessions: this.sessions, state, llm: this.llm, requestId: attemptRequestId,
+                        inputTokens: projection.rawEstimatedInputTokens, model: agent.model, modelLabel, schemaDigest,
+                        waitForPreparation: work => control.wait(work), waitForModel: work => control.waitForModel(work),
+                        request: { purpose: 'main', maxOutputTokens: attemptOutputTokens, system, messages, tools: schemas, signal: control.signal,
+                            onReasoning: chunk => { if (control.signal.aborted || journal.closed) return; journal.add('reasoning', chunk); onReasoning?.(chunk) },
+                            onContent: chunk => { if (control.signal.aborted || journal.closed) return; journal.add('content', chunk); onContent?.(chunk) },
+                        },
+                    })
                 } catch (error) {
                     journal.close()
                     if (error instanceof ModelNotDispatchedError) {
-                        state.counters.modelRequests--
-                        append(sessionId, 'model/rejected', { requestId: attemptRequestId, reason: error.reason })
-                        errorRecorded = true
+                        if (error.cause !== undefined) throw error.cause
                         if (error.reason === 'request_limit') throw new BudgetStop('max_steps', state)
                         throw error
                     }
@@ -446,6 +442,7 @@ export class AgentLoopRuntime {
             retainRatio: policy.retainRatio ?? 0.16, maxSummaryTokens: policy.compactionMaxTokens ?? 8_192,
             system: prompt.system, tools: prompt.tools, model: agent.model, signal: control.signal,
             check: () => control.check(), outputAllowance: inputTokens => control.outputAllowance(inputTokens),
+            waitForPreparation: work => control.wait(work),
             waitForModel: work => control.waitForModel(work),
             retry: {
                 remainingMs: () => policy.maxActiveDurationMs === undefined ? Number.POSITIVE_INFINITY : policy.maxActiveDurationMs - control.activeDurationMs,

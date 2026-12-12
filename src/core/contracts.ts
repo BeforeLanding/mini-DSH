@@ -16,6 +16,7 @@ export interface ToolSchema { type: 'function'; function: { name: string; descri
 
 export interface ChatRequest {
   dispatchScope?: import('./task-group-budget.js').DispatchScope
+  dispatchBoundary?: { prepare(): Promise<void>; entered(): void }
   purpose?: 'main' | 'summary'
   maxOutputTokens?: number
   system?: string; messages?: Message[]; tools?: ToolSchema[]; model?: string
@@ -88,9 +89,10 @@ export interface EventData {
   'run/error': { errorId: string; stage: 'model' | 'summary' | 'tool' | 'runtime'; errorKind: ProviderErrorKind; safeMessage: string; requestId?: string; toolCallId?: string; httpStatus?: number; retryable?: boolean; providerRequestId?: string }
   'run/finish': { state: RunState }
   // model/schemaDigest 只用于 R06 的分层观测：旧日志没有这两个字段时按 unknown 归组。
-  'model/start': { taskId: string; runId: string; requestId: string; estimatedInputTokens?: number; model?: string; schemaDigest?: string }
+  'model/start': { taskId: string; runId: string; requestId: string; estimatedInputTokens?: number; model?: string; schemaDigest?: string; tracksDispatch?: true; purpose?: ChatRequest['purpose'] }
+  'model/dispatch': { requestId: string }
   'model/retry': { rootRequestId: string; failedRequestId: string; nextRequestId: string; attempt: number; delayMs: number; errorKind: import('./model-error.js').ProviderErrorKind }
-  'model/rejected': { requestId: string; reason: 'request_limit' | 'amount_limit' | 'usage_unknown' | 'other_limit' }
+  'model/rejected': { requestId: string; reason: import('./model-dispatch.js').ModelNotDispatchedError['reason'] }
   // requestId 可缺省以兼容旧日志；存在时它与随后的 model/start 相同，使投影归属成为日志中可读的事实，
   // 而不是依赖“同一 run 内最近一个投影”的位置推断。投影已发出但对应 model/start 缺失，即该请求因
   // 上下文溢出或 token 预算未发出。

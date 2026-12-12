@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { deriveEventMessage, planCompaction, surfaceSeqs } from './compaction-plan.js'
 import { ModelStreamError, ProviderError, runErrorData } from './model-error.js'
 import { retryDelay } from './retry-policy.js'
-import { ModelNotDispatchedError } from './model-dispatch.js'
+import { dispatchModelAttempt, ModelNotDispatchedError } from './model-dispatch.js'
 import { StreamJournal } from './stream-journal.js'
 import { estimateMessage } from './message-estimator.js'
 import { estimateInput, estimateUsage } from './token-estimator.js'
@@ -42,6 +42,7 @@ export interface CompactionAttempt {
   // 互斥已消掉它防的那个竞态），但这一步必须保留。
   check(): void
   outputAllowance(inputTokens: number): number | undefined
+  waitForPreparation?(work: () => Promise<void>): Promise<void>
   waitForModel?<T>(work: () => Promise<T>): Promise<T>
   retry?: { remainingMs(): number; wait(delayMs: number): Promise<void>; random(): number }
   // 只有确实挂载了回读工具时才填。§7.1：不能承诺一个不存在的入口。
@@ -184,27 +185,24 @@ export class CompactionRuntime {
     let failure: unknown
     let incomplete = false
     for (let attemptIndex = 0; ; attemptIndex++) {
-      this.#sessions.append(sessionId, 'model/start', { taskId: state.taskId, runId: state.runId, requestId, estimatedInputTokens: inputTokens, model: modelLabel, schemaDigest }, state)
-      state.counters.modelRequests++
-      await this.#sessions.flush(sessionId)
       // Each attempt has its own stream and usage. An interrupted attempt remains
       // reconstructible without replaying its network request.
       const journal = new StreamJournal(requestId, data => this.#sessions.append(sessionId, 'model/fragment', data, state))
       let response: Awaited<ReturnType<LlmRuntime['chat']>>
       try {
-        const invoke = () => this.#llm.chat({
-          purpose: 'summary', maxOutputTokens, system: attempt.system, messages, tools: attempt.tools, signal: attempt.signal,
-          dispatchScope: { sessionId, taskId: state.taskId, runId: state.runId, requestId },
-          onReasoning: chunk => { if (attempt.signal.aborted || journal.closed) return; journal.add('reasoning', chunk) },
-          onContent: chunk => { if (attempt.signal.aborted || journal.closed) return; journal.add('content', chunk) },
-        }, attempt.model)
-        response = await (attempt.waitForModel ? attempt.waitForModel(invoke) : invoke())
+        response = await dispatchModelAttempt({
+          sessions: this.#sessions, llm: this.#llm, state, requestId, inputTokens, model: attempt.model, modelLabel, schemaDigest,
+          waitForPreparation: attempt.waitForPreparation, waitForModel: attempt.waitForModel,
+          request: { purpose: 'summary', maxOutputTokens, system: attempt.system, messages, tools: attempt.tools, signal: attempt.signal,
+            onReasoning: chunk => { if (attempt.signal.aborted || journal.closed) return; journal.add('reasoning', chunk) },
+            onContent: chunk => { if (attempt.signal.aborted || journal.closed) return; journal.add('content', chunk) },
+          },
+        })
       } catch (error) {
         journal.close()
         if (error instanceof ModelNotDispatchedError) {
-          state.counters.modelRequests--
-          this.#sessions.append(sessionId, 'model/rejected', { requestId, reason: error.reason }, state)
-          failure = error
+          failure = error.cause ?? error
+          if (error.reason === 'request_limit') failure = new BudgetStop('max_steps', state)
           break
         }
         const partial = error instanceof ModelStreamError ? error.partial : { content: journal.content, reasoningContent: journal.reasoningContent, usage: undefined }
