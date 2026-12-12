@@ -10,6 +10,10 @@
 
 将共享账本的派发意图移动到 cooldown 之后。此前取消不会产生适配器调用，却已写派发事件。新增测试先观察到错误派发意图，修复后确认只释放预留，无未知耗用或残留在途。组派发标记与会话标记分别落盘。崩溃时已有组派发标记依旧采用组账本的保守语义，实时可证明未进入适配器时释放。429 冷却与委派 reserved/dispatched/settled 故障回归通过。
 
+### 第二阶段 M1c · 请求用途与投影归属（2026-12-12）
+
+当前日志的 inspect 使用显式请求用途，旧日志使用完整摘要括号，均将摘要重试归于摘要。request_trace 取派发前最后一次同 ID 的投影，主调用的重试可追到根投影。仅无 ID 旧投影使用位置推断。已知未发出的适配器显式拒绝维持零次请求与零 usage 事件。构建、278 文件语法、310 文件 Biome 及 compaction-trigger/task-trace/session-inspect/context 共 41 项通过。
+
 ### ET 收尾：零付费端到端报告 `pnpm eval:report-orchestration`（2026-11-11）
 
 新增薄入口 `scripts/eval-orchestration-report.ts`：`pnpm eval:report-orchestration -- --evidence-root <批次目录> [--public-sample <json>] [--out <新文件>]`。从历史证据目录出发——计划取自冻结 manifest 的 `runOrder`（不是今天的 `assembleRunMatrix`），记录取自 `runs/*/run.json`——重算各臂的交付率、可评分成功率（各带 Wilson 区间）与覆盖（未执行、infrastructure、grader_error、missing_evidence），并核对：manifest 的计划等于 tasks × arms × repeats；run 记录可读且无重复/计划外；每条计划内 trial 都有 pass/fail 判决；与原 `report.json` 的计数和各臂通过数一致；给定公开样例时 manifest 与 report 的 sha256 和各臂通过数一致；历史重评分（独立记录）符合预期、无 unknown，且至少有一个重评分样本属于本批次。任一检查失败，命令输出原因并以非零退出；`--out` 只写新文件（已存在则报错），不写入证据目录。输出同时带三条标注：批次存在规格不对称（S/D 与 R 的通过率不得比作能力）、R/R-serial 用固定计划（结论限定为给定计划下的编排执行）、重评分只证明 grader 判决如旧而不证明新版 Agent 不再犯错。

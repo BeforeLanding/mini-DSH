@@ -46,7 +46,7 @@ export async function dispatchModelAttempt(input: ModelDispatch) {
     request.signal?.throwIfAborted()
     return await (input.waitForModel ? input.waitForModel(invoke) : invoke())
   } catch (error) {
-    if (invoked) throw error
+    if (invoked && !(error instanceof ModelNotDispatchedError)) throw error
     const rejected = error instanceof ModelNotDispatchedError ? error
       : new ModelNotDispatchedError('model request stopped before adapter invocation', request.signal?.aborted ? 'cancelled' : 'other_limit', error)
     state.counters.modelRequests--

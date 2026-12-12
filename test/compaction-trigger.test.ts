@@ -12,6 +12,8 @@ import { JsonlStore } from '../src/core/event-store.js'
 import { readHistory } from '../src/core/history-read.js'
 import { LlmRuntime } from '../src/core/llm-runtime.js'
 import { ProviderError } from '../src/core/model-error.js'
+import { inspectSession } from '../src/core/session-inspect.js'
+import { requestTrace } from '../src/core/task-trace.js'
 import { SessionRuntime } from '../src/core/session-runtime.js'
 import { SystemPromptRuntime } from '../src/core/system-prompt-runtime.js'
 import { ToolRuntime } from '../src/core/tool-runtime.js'
@@ -233,7 +235,7 @@ test('pruning survives /continue and restart while the raw events stay readable'
   }
 })
 
-test('agent loop retries a failed summary before the main request without repeating compaction', async () => {
+test('agent loop retries a failed summary without repeating compaction and reports the dispatched projection', async t => {
   let summaryCalls = 0, mainCalls = 0
   const h = harness(async request => {
     if (isSummaryCall(request)) {
@@ -254,6 +256,22 @@ test('agent loop retries a failed summary before the main request without repeat
   assert.equal(ends(h).length, 1)
   assert.equal(events(h).filter(event => event.type === 'model/retry').length, 1)
   assert.equal(h.sessions.latestRun(h.session.id)?.counters.modelRequests, 3)
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'summary-trace-'))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'events.jsonl')
+  // Both current and legacy logs must preserve the second summary's purpose.
+  for (const legacy of [false, true]) {
+    // Legacy conversion retains the sequence slots referenced by summary brackets.
+    await fs.writeFile(file, events(h).map(event => JSON.stringify(legacy && event.type === 'model/dispatch'
+        ? { ...event, type: 'model/fragment', data: { requestId: event.data.requestId, content: '', reasoningContent: '' } }
+        : legacy && event.type === 'model/start' ? { ...event, data: { ...event.data, purpose: undefined, tracksDispatch: undefined } } : event) + '\n').join(''))
+    const inspect = await inspectSession(file)
+    assert.equal(inspect.integrity.complete, true, JSON.stringify(inspect.integrity.warnings))
+    assert.equal(inspect.requests.summary, 2)
+    assert.equal(inspect.requests.main, 1)
+  }
+  const trace = requestTrace(h.sessions, h.session.id)
+  assert.equal(trace.requests[2]?.projection?.estimatedInputTokens, projections(h).at(-1)?.data.estimatedInputTokens)
 })
 
 test('pressure does not repeatedly summarize a prefix that stays above the pressure line', async () => {

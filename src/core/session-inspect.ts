@@ -170,8 +170,7 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
         if (event.runId) awaitingSummary.delete(event.runId)
         break
       case 'model/start': {
-        const kind = event.runId && awaitingSummary.has(event.runId) ? 'summary' : 'main'
-        if (event.runId) awaitingSummary.delete(event.runId)
+        const kind = event.data.purpose ?? (event.runId && awaitingSummary.has(event.runId) ? 'summary' : 'main')
         requests.set(event.data.requestId, { kind, rejected: false, usage: false, estimated: false })
         break
       }
