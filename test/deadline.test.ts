@@ -42,6 +42,38 @@ test('active deadline and request timeout cancel a hung model and clear resource
     assert.equal(h.session.events.filter(e => e.type === 'run/finish').length, 1)
   }
 })
+
+test('manual summary obeys both request and active deadlines and closes its bracket', async () => {
+  for (const requestTimeout of [true, false]) {
+    const clock = new FakeClock(), entered = deferred<void>(), late = deferred<{ content: string }>()
+    const h = harness(async request => {
+      assert.equal(request.purpose, 'summary')
+      entered.resolve()
+      return late.promise
+    })
+    h.loop.clock = clock
+    const policy = { contextWindowTokens: 1_000_000, inputTargetTokens: 2000, compactionBudgetTokens: 2000, maxOutputTokens: 1000, retainRatio: 0.1,
+      requestTimeoutMs: requestTimeout ? 10 : 100, maxActiveDurationMs: requestTimeout ? 100 : 10 }
+    const seed = h.sessions.beginRun(h.session.id, policy, 'mock/test')
+    h.sessions.append(h.session.id, 'user/message', { content: 'preserve this request' }, seed)
+    h.sessions.append(h.session.id, 'assistant/tool_calls', { toolCalls: [{ id: 'read', name: 'read_file', arguments: {} }] }, seed)
+    h.sessions.append(h.session.id, 'tool/result', { toolCallId: 'read', name: 'read_file', content: 'x'.repeat(10_000) }, seed)
+    h.sessions.append(h.session.id, 'assistant/message', { content: 'tail' }, seed)
+    h.sessions.finishRun(seed, 'max_steps')
+    const reason = requestTimeout ? 'request_timeout' : 'timeout'
+    const run = h.loop.compact(h.agent, { budget: policy })
+    const result = assert.rejects(run, new RegExp(reason))
+    await entered.promise
+    clock.advance(10)
+    const boundary = await Promise.race([result.then(() => 'stopped'), new Promise(resolve => setImmediate(() => resolve('still waiting')))])
+    late.resolve({ content: '' })
+    await result
+    assert.equal(boundary, 'stopped')
+    assert.equal(h.sessions.latestRun(h.session.id)?.status, reason)
+    assert.equal(h.sessions.latestRun(h.session.id)?.counters.modelRequests, 1)
+    assert.equal(h.session.events.find(e => e.type === 'context/summary-end')?.data.outcome.kind, 'declined')
+  }
+})
 test('approval pauses active time but has a separate deadline', async () => {
   for (const expires of [false, true]) {
     const clock = new FakeClock(), entered = deferred<void>(), answer = deferred<boolean>()

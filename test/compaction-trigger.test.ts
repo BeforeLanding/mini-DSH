@@ -456,3 +456,31 @@ test('a summary call that exhausts the request budget stops the run before dispa
   assert.equal(starts(h).length, 1, '摘要确实跑过')
   assert.equal(h.sessions.latestRun(h.session.id)?.status, 'max_steps')
 })
+
+test('an empty summary still consumes the last request allowance', async () => {
+  const run = scripted([], () => ({ content: '' }))
+  const h = harness(run.chat)
+  const policy = base({ maxModelRequests: 1 })
+  seed(h, policy)
+  await assert.rejects(h.agent.continue({ budget: policy }), /max_steps/)
+  assert.equal(run.state.summaries, 1)
+  assert.equal(run.state.calls, 0)
+  assert.equal(h.sessions.latestRun(h.session.id)?.counters.modelRequests, 1)
+})
+
+test('manual summary retry respects the reduced allowance after a 503', async () => {
+  const h = harness(async request => {
+    assert.equal(request.purpose, 'summary')
+    calls++
+    if (calls === 1) throw new ProviderError('transient', 503, true)
+    return { content: structuredSummary('Unexpected retry.') }
+  })
+  let calls = 0
+  h.loop.random = () => 0
+  const policy = base({ maxTotalTokens: 4000, maxOutputTokens: 500, minimumOutputTokens: 100 })
+  seed(h, policy, 4000)
+  await assert.rejects(h.loop.compact(h.agent, { budget: policy }), /token_budget/)
+  assert.equal(calls, 1)
+  assert.equal(ends(h).length, 1)
+  assert.equal(ends(h)[0]!.data.outcome.kind, 'declined')
+})

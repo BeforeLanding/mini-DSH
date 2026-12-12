@@ -1,5 +1,5 @@
 import { pendingTools } from './pending-tools.js'
-import { RunBudgetRuntime } from './run-budget-runtime.js'
+import { checkModelRequestLimit, RunBudgetRuntime } from './run-budget-runtime.js'
 import type { Clock } from './run-budget-runtime.js'
 import { ContextBudgetRuntime, prunedTaskIds } from './context-runtime.js'
 import type { ProjectionOptions } from './context-runtime.js'
@@ -95,7 +95,7 @@ export class AgentLoopRuntime {
             step += 1
 
             control.check()
-            if (policy.maxModelRequests !== undefined && state.counters.modelRequests >= policy.maxModelRequests) throw new BudgetStop('max_steps', state)
+            checkModelRequestLimit(state)
             if (step > 1 || input === undefined) {
                 const notice = policy.budgetNotices ? budgetNotice(policy, state, this.sessions.visibleEvents(sessionId), this.#workspaceProbe?.()) : undefined
                 if (notice) append(sessionId, 'user/message', { content: notice })
@@ -190,7 +190,7 @@ export class AgentLoopRuntime {
                 // （/continue 或重启恢复）也必须继承「这些旧任务不再进入投影」。
                 afterApplied?.()
                 // 摘要调用也是一次模型请求，同样计入该项预算：它用掉最后一次额度，就不该再调度主请求。
-                if (policy.maxModelRequests !== undefined && state.counters.modelRequests >= policy.maxModelRequests) throw new BudgetStop('max_steps', state)
+                checkModelRequestLimit(state)
                 return true
             }
             // pressure 是主路径：装得下但已逼近阈值。它只该做一次——压完还在带内说明这次压缩没解决问题，
@@ -227,6 +227,9 @@ export class AgentLoopRuntime {
             let response: Awaited<ReturnType<LlmRuntime['chat']>>
             let attemptRequestId = requestId
             for (let attemptIndex = 0; ; attemptIndex++) {
+                control.check()
+                checkModelRequestLimit(state)
+                const attemptOutputTokens = control.outputAllowance(estimatedInputTokens) ?? 0
                 append(sessionId, 'model/start', { taskId: state.taskId, runId: state.runId, requestId: attemptRequestId,
                     estimatedInputTokens: projection.rawEstimatedInputTokens, model: modelLabel, schemaDigest })
                 await control.wait(() => this.sessions.flush(sessionId))
@@ -236,12 +239,12 @@ export class AgentLoopRuntime {
                 failureStage = 'model'
                 activeRequestId = attemptRequestId
                 try {
-                    response = await control.wait(() => this.llm.chat({
-                        purpose: 'main', maxOutputTokens, system, messages, tools: schemas, signal: control.signal,
+                    response = await control.waitForModel(() => this.llm.chat({
+                        purpose: 'main', maxOutputTokens: attemptOutputTokens, system, messages, tools: schemas, signal: control.signal,
                         dispatchScope: { sessionId, taskId: state.taskId, runId: state.runId, requestId: attemptRequestId },
                         onReasoning: chunk => { if (control.signal.aborted || journal.closed) return; journal.add('reasoning', chunk); onReasoning?.(chunk) },
                         onContent: chunk => { if (control.signal.aborted || journal.closed) return; journal.add('content', chunk); onContent?.(chunk) },
-                    }, agent.model), policy.requestTimeoutMs ?? 180_000)
+                    }, agent.model))
                 } catch (error) {
                     journal.close()
                     if (error instanceof ModelNotDispatchedError) {
@@ -256,10 +259,10 @@ export class AgentLoopRuntime {
                     append(sessionId, 'model/end', { requestId: attemptRequestId, complete: false })
                     const remaining = policy.maxActiveDurationMs === undefined ? Number.POSITIVE_INFINITY : policy.maxActiveDurationMs - control.activeDurationMs
                     const delay = !journal.content && !journal.reasoningContent &&
-                        (policy.maxModelRequests === undefined || state.counters.modelRequests < policy.maxModelRequests) &&
-                        (policy.maxTotalTokens === undefined || state.counters.totalTokens < policy.maxTotalTokens)
+                        (policy.maxModelRequests === undefined || state.counters.modelRequests < policy.maxModelRequests)
                         ? retryDelay(error, attemptIndex, remaining, this.random) : undefined
                     if (delay !== undefined && error instanceof ProviderError) {
+                        control.outputAllowance(estimatedInputTokens)
                         const nextRequestId = randomUUID()
                         append(sessionId, 'model/retry', { rootRequestId: requestId, failedRequestId: attemptRequestId, nextRequestId, attempt: attemptIndex + 1, delayMs: delay, errorKind: error.kind })
                         await control.wait(() => this.sessions.flush(sessionId))
@@ -443,6 +446,7 @@ export class AgentLoopRuntime {
             retainRatio: policy.retainRatio ?? 0.16, maxSummaryTokens: policy.compactionMaxTokens ?? 8_192,
             system: prompt.system, tools: prompt.tools, model: agent.model, signal: control.signal,
             check: () => control.check(), outputAllowance: inputTokens => control.outputAllowance(inputTokens),
+            waitForModel: work => control.waitForModel(work),
             retry: {
                 remainingMs: () => policy.maxActiveDurationMs === undefined ? Number.POSITIVE_INFINITY : policy.maxActiveDurationMs - control.activeDurationMs,
                 wait: delayMs => control.wait(() => waitForRetry(delayMs, control.signal, this.clock ?? systemClock)),

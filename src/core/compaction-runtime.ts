@@ -7,6 +7,8 @@ import { StreamJournal } from './stream-journal.js'
 import { estimateMessage } from './message-estimator.js'
 import { estimateInput, estimateUsage } from './token-estimator.js'
 import { requestModelLabel, toolSchemaDigest } from './token-calibration.js'
+import { checkModelRequestLimit } from './run-budget-runtime.js'
+import { BudgetStop } from './budget.js'
 import type { RunState, Usage } from './budget.js'
 import type { ModelSelection, Message, SessionEvent, ToolSchema } from './contracts.js'
 import type { SessionRuntime } from './session-runtime.js'
@@ -40,6 +42,7 @@ export interface CompactionAttempt {
   // 互斥已消掉它防的那个竞态），但这一步必须保留。
   check(): void
   outputAllowance(inputTokens: number): number | undefined
+  waitForModel?<T>(work: () => Promise<T>): Promise<T>
   retry?: { remainingMs(): number; wait(delayMs: number): Promise<void>; random(): number }
   // 只有确实挂载了回读工具时才填。§7.1：不能承诺一个不存在的入口。
   recallTool?: string
@@ -163,8 +166,10 @@ export class CompactionRuntime {
     const schemaDigest = toolSchemaDigest(attempt.tools)
     // §8.3：预留输出走既有 outputAllowance；余额不足时它抛 token_budget，**向外传播**，不吞成 decline——
     // 「钱不够」不是「摘要器不行」，混进失败闩就废了。
-    const allowance = attempt.outputAllowance(inputTokens)
-    const maxOutputTokens = allowance === undefined ? attempt.maxSummaryTokens : Math.min(attempt.maxSummaryTokens, allowance)
+    attempt.check()
+    checkModelRequestLimit(state)
+    const outputTokens = () => Math.min(attempt.maxSummaryTokens, attempt.outputAllowance(inputTokens) ?? attempt.maxSummaryTokens)
+    let maxOutputTokens = outputTokens()
 
     // 括号在调用**之前**写：已经付过钱的尝试必须落盘，否则「试过但失败」在日志里不存在。
     const start = this.#sessions.append(sessionId, 'context/summary-start', {
@@ -187,12 +192,13 @@ export class CompactionRuntime {
       const journal = new StreamJournal(requestId, data => this.#sessions.append(sessionId, 'model/fragment', data, state))
       let response: Awaited<ReturnType<LlmRuntime['chat']>>
       try {
-        response = await this.#llm.chat({
+        const invoke = () => this.#llm.chat({
           purpose: 'summary', maxOutputTokens, system: attempt.system, messages, tools: attempt.tools, signal: attempt.signal,
           dispatchScope: { sessionId, taskId: state.taskId, runId: state.runId, requestId },
           onReasoning: chunk => { if (attempt.signal.aborted || journal.closed) return; journal.add('reasoning', chunk) },
           onContent: chunk => { if (attempt.signal.aborted || journal.closed) return; journal.add('content', chunk) },
         }, attempt.model)
+        response = await (attempt.waitForModel ? attempt.waitForModel(invoke) : invoke())
       } catch (error) {
         journal.close()
         if (error instanceof ModelNotDispatchedError) {
@@ -204,10 +210,15 @@ export class CompactionRuntime {
         const partial = error instanceof ModelStreamError ? error.partial : { content: journal.content, reasoningContent: journal.reasoningContent, usage: undefined }
         this.#settle(sessionId, state, requestId, partial.usage ?? estimateUsage(inputTokens, partial), false)
         const delay = attempt.retry && !journal.content && !journal.reasoningContent &&
-          (state.policy.maxModelRequests === undefined || state.counters.modelRequests < state.policy.maxModelRequests) &&
-          (state.policy.maxTotalTokens === undefined || state.counters.totalTokens < state.policy.maxTotalTokens)
+          (state.policy.maxModelRequests === undefined || state.counters.modelRequests < state.policy.maxModelRequests)
           ? retryDelay(error, attemptIndex, attempt.retry.remainingMs(), attempt.retry.random) : undefined
         if (delay !== undefined && error instanceof ProviderError) {
+          try {
+            maxOutputTokens = outputTokens()
+          } catch (budgetError) {
+            this.#close(sessionId, state, start.seq, 'cancelled')
+            throw budgetError
+          }
           const nextRequestId = randomUUID()
           this.#sessions.append(sessionId, 'model/retry', { rootRequestId, failedRequestId: requestId, nextRequestId, attempt: attemptIndex + 1, delayMs: delay, errorKind: error.kind }, state)
           await this.#sessions.flush(sessionId)
@@ -230,6 +241,15 @@ export class CompactionRuntime {
       this.#settle(sessionId, state, requestId, response.usage ?? estimateUsage(inputTokens, response), !incomplete)
       if (incomplete) this.#sessions.append(sessionId, 'run/error', runErrorData('summary', undefined, { requestId }), state)
       break
+    }
+
+    if (failure instanceof BudgetStop) {
+      this.#close(sessionId, state, start.seq, 'cancelled')
+      throw failure
+    }
+    if (state.policy.maxTotalTokens !== undefined && state.counters.totalTokens > state.policy.maxTotalTokens) {
+      this.#close(sessionId, state, start.seq, 'cancelled')
+      throw new BudgetStop('token_budget', state)
     }
 
     // 写 context/summary 之前复查取消与主动预算。§5.1 的闭集里没有 timeout／token_budget，`check()` 抛出的

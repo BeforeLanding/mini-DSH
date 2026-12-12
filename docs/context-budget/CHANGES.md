@@ -4789,3 +4789,9 @@ NX-07 最终验收：a 5ef5b2e、b 21ee528、c 04f5c4b、d dd45f75、e 6c03300�
 README 增加无 key 的 inspect 文本、`--json`、`--trace` 示例和退出码 0/1/2；说明 `integrity.complete` 只表示读到的 JSONL 完整，不代表任务或产物成功。由当前源码 `pnpm pack --pack-destination D:/Agent/outputs/nx49-inspect-validation-20261018/package-final` 得到 `mini-DSH-0.0.1.tgz`（SHA256 `07FC27637BEC9F11ED1FEFEAC88AE967902CC25A9D4644B73C5E666781D4F84B`），仓库外 `consumer space` 用 `pnpm --dir ... add --offline --ignore-scripts` 安装。109 个包成员，全部在白名单内，含 inspect 与入口 JS，无 `.env`、会话日志、原始实验及审计文件。安装后在 `sample project` 含空格目录，Windows `mini-dsh.cmd inspect <synthetic session.jsonl>`、`--json`、`--trace` 均退出 0；截断文件退出 2，缺失文件退出 1。输入 SHA256 前后相同，未创建指定会话目录，DEEPSEEK_API_KEY 为空。真实模型请求 0。
 
 最终检查：正常权限 `pnpm check`（syntax 158 文件）、`pnpm test`（435 项、405 通过、30 跳过、0 失败）、`pnpm lint`（172 文件、0 诊断），另核对 `git diff --check`。tarball 仅作本地安装验收，未发布 npm；只在 Windows `.cmd` 路径验证安装，不推断其他平台结果。
+# 第二阶段 M1a · 每次物理尝试准入（2026-12-12）
+
+- 基线 `e404543` 的 TypeScript 构建、278 文件语法、310 文件 Biome 通过；Windows 默认环境 730 项中 678 通过、22 失败、30 平台跳过。阶段一已核实相同基线 Git Bash 优先为 700/0/30。本轮 pnpm 引导受限，使用直接 Node 与已安装 Biome。
+- 先构建并运行四个失败测试。真实适配器入口见到主请求旧 cap 重发、空摘要继续主请求、摘要重试和无单请求超时。修复后上述回归与既有测试通过，主模型与摘要不复用旧余额，摘要单次请求和运行时钟受控，预算不足时正确关闭摘要括号。
+- 验收 `node scripts/build.js`、`node scripts/check-syntax.js`（278 文件）、`node node_modules/@biomejs/biome/bin/biome check .`（310 文件），以及 `node --test dist/test/model-retry.test.js dist/test/compaction-trigger.test.js dist/test/compaction-runtime.test.js dist/test/compaction-recovery.test.js dist/test/deadline.test.js dist/test/decisions-doc.test.js`（55 通过）。全部使用离线数据。
+
