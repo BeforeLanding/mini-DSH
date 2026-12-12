@@ -144,3 +144,24 @@ test('cancellation in shared cooldown releases a reservation before its dispatch
   assert.equal(group.snapshot().outstandingTokens, 0)
   assert.equal(group.snapshot().blockingUnknown, false)
 })
+
+test('a shared deadline reached during boundary persistence blocks provider entry', async t => {
+  const { store } = await temporary(t)
+  let now = 1000
+  const group = await TaskGroupBudgetCoordinator.openJournal(new OrchestrationGroupJournal(store), POLICY, () => now)
+  let providerCalls = 0
+  await assert.rejects(group.dispatch({
+    system: 'test', maxOutputTokens: 32,
+    dispatchScope: { sessionId: SESSION, taskId: 'task', runId: 'run', requestId: 'next' },
+    dispatchBoundary: { prepare: async () => { now = 61_000 }, entered() {} },
+  }, { agentId: 'worker', root: false }, async request => {
+    await request.dispatchBoundary!.prepare()
+    request.signal!.throwIfAborted()
+    request.dispatchBoundary!.entered()
+    providerCalls++
+    return { usage: usage(20) }
+  }), /wall deadline/)
+  assert.equal(providerCalls, 0)
+  const state = foldOrchestration(await store.read())
+  assert.equal(state.ledger.reservations.next?.status, 'released')
+})

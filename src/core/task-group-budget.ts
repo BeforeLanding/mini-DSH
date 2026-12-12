@@ -240,16 +240,21 @@ export class TaskGroupBudgetCoordinator {
       throw error
     }
     let entered = false
+    const enter = () => {
+      signal.throwIfAborted()
+      this.#check()
+      entered = true
+    }
     const boundary = request.dispatchBoundary
     const guardedRequest = { ...request, signal, ...(boundary ? { dispatchBoundary: {
       prepare: () => boundary.prepare(),
-      entered: () => { entered = true; boundary.entered() },
+      entered: () => { enter(); boundary.entered() },
     } } : {}) }
     try {
+      if (!boundary) enter()
       const response = await new Promise<ChatResponse>((resolve, reject) => {
         const abort = () => reject(new ModelStreamError('group request cancelled; provider usage unknown', { complete: false }))
         signal.addEventListener('abort', abort, { once: true })
-        if (!boundary) entered = true
         void invoke(guardedRequest).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort)).catch(() => {})
       })
       await this.settle(scope.requestId, response.usage)
