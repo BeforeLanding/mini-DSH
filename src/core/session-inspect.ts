@@ -27,7 +27,7 @@ export interface InspectReport {
   trace?: { events: { seq: number; type: string; detail?: string }[]; truncated: boolean }
 }
 
-type Request = { kind: 'main' | 'summary'; rejected: boolean; usage: boolean; estimated: boolean }
+type Request = { kind: 'main' | 'summary'; dispatchBoundary: boolean; rejected: boolean; usage: boolean; estimated: boolean }
 const knownTypes = new Set(['verification/start', 'verification/result', 'file/baseline', 'file/observed', 'file/change', 'file/change-result', 'session/start', 'session/config', 'session/reset', 'context/snapshot', 'context/project-version', 'user/message', 'assistant/message', 'assistant/tool_calls', 'tool/result', 'run/start', 'run/error', 'run/finish', 'model/start', 'model/retry', 'model/rejected', 'context/projection', 'context/summary-start', 'context/summary-end', 'context/pressure-suppressed', 'context/prune', 'context/summary', 'model/fragment', 'model/end', 'model/usage', 'tool/start'])
 const safeToolName = (name: string | undefined) => name && /^[\w.:-]{1,80}$/.test(name) ? name : undefined
 for (const type of ['group/start', 'group/budget-reserved', 'group/model-dispatched', 'group/reservation-released', 'group/usage-unknown', 'group/budget-settled', 'group/tool-admitted']) knownTypes.add(type)
@@ -171,11 +171,14 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
         break
       case 'model/start': {
         const kind = event.data.purpose ?? (event.runId && awaitingSummary.has(event.runId) ? 'summary' : 'main')
-        requests.set(event.data.requestId, { kind, rejected: false, usage: false, estimated: false })
+        requests.set(event.data.requestId, { kind, dispatchBoundary: !event.data.tracksDispatch, rejected: false, usage: false, estimated: false })
         break
       }
       case 'model/retry':
         report.requests.retries++
+        break
+      case 'model/dispatch':
+        requests.get(event.data.requestId)!.dispatchBoundary = true
         break
       case 'model/rejected':
         requests.get(event.data.requestId)!.rejected = true
@@ -256,11 +259,15 @@ export async function inspectSession(file: string, options: { trace?: boolean; t
   if (!after || after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ino !== before.ino)
     warn('changed_during_read', lineNumber + 1, report.integrity.confirmedBytes, 'File changed during inspection; prefix only')
   for (const [requestId, request] of requests) {
+    projections.delete(requestId)
     if (request.rejected) continue
+    if (!request.dispatchBoundary) {
+      report.requests.preparedUnsent++
+      continue
+    }
     report.requests[request.kind]++
     if (!request.usage) report.requests.missingUsage++
     if (request.estimated) report.requests.estimatedUsage++
-    projections.delete(requestId)
   }
   for (const [requestId, runId] of projections) if (!requests.has(requestId) && finishedRuns.has(runId)) report.requests.preparedUnsent++
   report.tokenError = tokenCollector.summary()
