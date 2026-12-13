@@ -15,6 +15,9 @@
 - [DELIVERY-20261030](DELIVERY-20261030.md) — 当前源码的版本、离线检查、跨平台 CI 与仓库外安装验收。
 - [SWE-BENCH-RESULTS](SWE-BENCH-RESULTS.md) — SWE-bench Verified 三臂对照：90 道未参与调参的题上的结果、配对检验、成本与限制。
 - [SWE-SHADOW-STOP](context-budget/SWE-SHADOW-STOP.md) — 已曝光轨迹的三种离线停止规则、反例和适用边界。
+- [PROGRESS-EVIDENCE](PROGRESS-EVIDENCE.md) — 180 条真实轨迹的执行长尾、验证证据缺口与前缀决策。
+- [PROSPECTIVE-SHADOW](PROSPECTIVE-SHADOW.md) — 真实 Git 候选 A/B 捕获、独立评分与预注册草案。
+- [SWE-EXTERNAL-STAGE3](SWE-EXTERNAL-STAGE3.md) — 冻结外部执行器接入统一快照的薄补丁与验证层级。
 - [EVALUATION](EVALUATION.md) — 证据分级、合成样例、校验和与成本口径；不把机制证据当能力分数。
 - [RESULTS](RESULTS.md) — 两条合成轨迹及其离线复算。
 - [COMPONENT-OPTIMIZATION](COMPONENT-OPTIMIZATION.md) — 三项组件的离线前后对照与复跑命令。
