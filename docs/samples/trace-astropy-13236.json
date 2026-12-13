@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "Astropy 13236 · Budget stop with a passing exported patch",
+  "source": "historical-derived",
+  "integrity": {
+    "complete": false,
+    "warning": "Selected milestones from prior real-model runs. Sequence numbers are display order. The baseline snapshot was observed after termination. Original scoring is preserved."
+  },
+  "metrics": {
+    "model": "deepseek/deepseek-flash",
+    "status": "budget",
+    "requests": 34,
+    "tools": 54,
+    "providerTokens": 404308,
+    "inputTokens": 388655,
+    "outputTokens": 15653,
+    "cacheReadTokens": 299776,
+    "compactions": 2,
+    "elapsedMs": 139840,
+    "stopReason": "token_budget"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "runId": "full",
+      "type": "run/start",
+      "label": "Full harness · Astropy 13236",
+      "fields": { "instance": "astropy__astropy-13236", "arm": "full", "configuration": "swe-full" }
+    },
+    {
+      "seq": 2,
+      "runId": "full",
+      "type": "file/change",
+      "label": "First native edit",
+      "detail": "The full run recorded a native edit about 94.3 seconds after starting.",
+      "fields": { "elapsedMs": 94285, "providerTokens": 268548 }
+    },
+    {
+      "seq": 3,
+      "runId": "full",
+      "type": "run/finish",
+      "label": "Token budget stopped the run",
+      "status": "token_budget",
+      "fields": { "requests": 34, "inputTokens": 388655, "outputTokens": 15653, "cacheReadTokens": 299776 }
+    },
+    {
+      "seq": 4,
+      "runId": "full",
+      "type": "evidence/patch",
+      "label": "Historical workspace export entered official scoring",
+      "detail": "The full and minimal runs submitted workspace exports. Both received a passing official score.",
+      "status": "passed",
+      "fields": { "artifact": "workspace-export", "officialResolved": true }
+    },
+    {
+      "seq": 5,
+      "runId": "baseline",
+      "type": "evidence/patch",
+      "label": "Baseline watchdog stopped before a native prediction",
+      "detail": "The official submission was empty. One post-stop tracked diff was later found to match the passing full and minimal patches byte for byte. It has no independent re-score and no timestamped budget-boundary snapshot.",
+      "status": "unknown",
+      "fields": { "watchdogSignal": "SIGTERM", "officialEmptyPatch": true, "officialResolved": false, "postStopTrackedPaths": 1, "matchesPassingPatch": true, "rescoredOutcome": null }
+    }
+  ]
+}
