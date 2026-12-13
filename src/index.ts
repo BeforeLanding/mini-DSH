@@ -33,17 +33,24 @@ try {
       process.exitCode = 2
     }
   } else if (args[0] === 'demo') {
-    if (args.length > 2 || (args.length === 2 && args[1] !== 'fix')) throw new Error('usage: mini-dsh demo [fix]')
-    const { runDemo } = await import('./app/demo.js')
-    const result = await runDemo()
-    if (!result.passed) process.exitCode = 1
+    if (args.length > 2 || (args.length === 2 && args[1] !== 'fix' && args[1] !== 'trace')) throw new Error('usage: mini-dsh demo [fix|trace]')
+    if (args[1] === 'trace') {
+      const { printPortfolioDemo, runPortfolioDemo } = await import('./app/portfolio-demo.js')
+      const result = await runPortfolioDemo()
+      printPortfolioDemo(result)
+      if (!result.passed) process.exitCode = 1
+    } else {
+      const { runDemo } = await import('./app/demo.js')
+      const result = await runDemo()
+      if (!result.passed) process.exitCode = 1
+    }
   } else if (args[0] === 'orchestrate') {
     const { runOrchestrateCli } = await import('./app/orchestrate-cli.js')
     process.exitCode = await runOrchestrateCli(args.slice(1))
   } else if (args.length > 1 || (args.length === 1 && !['--help', '--version', '--show-config', 'demo'].includes(args[0]!))) {
-    throw new Error('usage: mini-dsh [--help|--version|--show-config|demo [fix]] | inspect <session-jsonl-path> [--json] [--trace] [--tree] | orchestrate <run|resume|inspect|list|cleanup> ... | ' + traceUsage)
+    throw new Error('usage: mini-dsh [--help|--version|--show-config|demo [fix|trace]] | inspect <session-jsonl-path> [--json] [--trace] [--tree] | orchestrate <run|resume|inspect|list|cleanup> ... | ' + traceUsage)
   } else if (args[0] === '--help') {
-    console.log('Usage: mini-dsh [--help|--version|--show-config|demo [fix]] [--mcp-config <path>]\n       mini-dsh inspect <session-jsonl-path> [--json] [--trace] [--tree]\n       ' + traceUsage + '\n       mini-dsh orchestrate run (--task <text> | --task-file <path>) [--plan <plan.json>] [--verify <cmd>]...\n       mini-dsh orchestrate resume <rootId> [--accept-unknown-usage] [--retry <subtaskId>]... [--skip <subtaskId>]...\n       mini-dsh orchestrate inspect <rootId|log-path> [--json]\n       mini-dsh orchestrate list | cleanup <rootId>\nRun in the target workspace directory. --show-config, inspect, trace, demo, orchestrate inspect/list/cleanup need no API key; interactive, orchestrate run and resume require DEEPSEEK_API_KEY in the environment or current directory .env.\nMCP defaults to no servers; user config: ~/.mini-dsh/mcp.json (override with MINI_DSH_MCP_CONFIG or --mcp-config). Workspace mcp.json is not auto-loaded. Set MINI_DSH_MCP=0 to disable.\nSession logs: ~/.mini-dsh/sessions (override with MINI_DSH_SESSION_DIR). Orchestration logs: ~/.mini-dsh/orchestrations (override with MINI_DSH_ORCHESTRATION_DIR).')
+    console.log('Usage: mini-dsh [--help|--version|--show-config|demo [fix|trace]] [--mcp-config <path>]\n       mini-dsh inspect <session-jsonl-path> [--json] [--trace] [--tree]\n       ' + traceUsage + '\n       mini-dsh orchestrate run (--task <text> | --task-file <path>) [--plan <plan.json>] [--verify <cmd>]...\n       mini-dsh orchestrate resume <rootId> [--accept-unknown-usage] [--retry <subtaskId>]... [--skip <subtaskId>]...\n       mini-dsh orchestrate inspect <rootId|log-path> [--json]\n       mini-dsh orchestrate list | cleanup <rootId>\nRun in the target workspace directory. --show-config, inspect, trace, demo, orchestrate inspect/list/cleanup need no API key; interactive, orchestrate run and resume require DEEPSEEK_API_KEY in the environment or current directory .env.\nMCP defaults to no servers; user config: ~/.mini-dsh/mcp.json (override with MINI_DSH_MCP_CONFIG or --mcp-config). Workspace mcp.json is not auto-loaded. Set MINI_DSH_MCP=0 to disable.\nSession logs: ~/.mini-dsh/sessions (override with MINI_DSH_SESSION_DIR). Orchestration logs: ~/.mini-dsh/orchestrations (override with MINI_DSH_ORCHESTRATION_DIR).')
   } else if (args[0] === '--version') {
     const metadata: unknown = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
     if (!metadata || typeof metadata !== 'object' || !('version' in metadata) || typeof metadata.version !== 'string') throw new Error('package version is unavailable')
