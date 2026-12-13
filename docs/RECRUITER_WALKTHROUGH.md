@@ -10,7 +10,7 @@
 pnpm trace:demo
 ```
 
-已安装含该功能的候选包时也可运行 `mini-dsh demo trace`。事先运行一次，保留终端打印的 `trace.html`、`evidence.json`、`patch.diff` 和原始 `events.jsonl`。将 `trace.html` 在浏览器本地打开。现场运行遇到终端或浏览器问题时，用准备好的 HTML 和检查记录继续。同一演示的 README 截图也可离线展示。所有演示无需模型密钥。
+安装 v0.4.0 后也可运行 `mini-dsh demo trace`。事先运行一次，保留终端打印的 `trace.html`、`evidence.json`、`patch.diff` 和原始 `events.jsonl`。将 `trace.html` 在浏览器本地打开。现场运行遇到终端或浏览器问题时，用准备好的 HTML 和检查记录继续。同一演示的 README 截图也可离线展示。所有演示无需模型密钥。
 
 | 时间 | 怎么讲和怎么操作 | 可以打开的依据 |
 | --- | --- | --- |

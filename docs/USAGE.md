@@ -201,6 +201,7 @@ Set-Location $workspace
 & $miniDsh --version
 & $miniDsh --show-config
 & $miniDsh demo fix
+& $miniDsh demo trace
 ```
 
 bash（Linux/macOS，或 Windows 的 Git Bash）：
@@ -219,6 +220,7 @@ cd "$workspace"
 "$miniDsh" --version
 "$miniDsh" --show-config
 "$miniDsh" demo fix
+"$miniDsh" demo trace
 ```
 
 本地安装验收覆盖 Windows 含空格路径；CI 的 `package-install` job（ubuntu-latest、Node 22）也在仓库外路径完成同一套 `--help`/`--version`/`--show-config`/`demo`/`inspect` 检查。macOS 安装未验证。

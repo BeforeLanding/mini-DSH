@@ -15,7 +15,7 @@ mini-DSH 是面向本地代码仓库的 **Coding Agent Harness**。它用 TypeSc
 ### 离线演示
 
 ```sh
-git clone --branch improve/portfolio-delivery-phase4 https://github.com/BeforeLanding/mini-DSH.git
+git clone https://github.com/BeforeLanding/mini-DSH.git
 cd mini-DSH
 pnpm install --frozen-lockfile
 pnpm trace:demo
@@ -27,16 +27,16 @@ pnpm trace:demo
 
 将 `.env.example` 复制为 `.env`（已有则保留），填入 `DEEPSEEK_API_KEY` 后运行 `pnpm start`。默认工作区为当前目录，写文件、编辑和执行 Bash 默认需要审批，真实模型调用按供应商计费。
 
-已发布版本为 [v0.3.2](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2)。Trace Viewer 目前从含该实现的源码检出运行。Release tarball 安装、配置和会话命令见[使用指南](docs/USAGE.md)。
+从 [v0.4.0 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) 获取 CLI 安装包和 SHA-256 校验文件。tarball 安装、配置和会话命令见 [使用指南](docs/USAGE.md)。
 
 ## Trace Viewer
 
 ```sh
-node dist/src/index.js trace path/to/events.jsonl --out report.html
-node dist/src/index.js trace path/to/events.jsonl --out report.json
+mini-dsh trace path/to/events.jsonl --out report.html
+mini-dsh trace path/to/events.jsonl --out report.json
 ```
 
-输出文件须为新路径。HTML 可直接在浏览器离线打开，浏览器可导入已导出的投影 JSON。默认导出使用结构字段允许列表及会话内别名。`--private` 会额外包含文件路径和命令预览，仅适合本机查看。原始会话可能包含敏感材料，公开前仍需人工审查导出物。Viewer 只读取文件，不执行工具、不恢复会话，也不发送模型请求。终端速查可用 `inspect --trace`。 [界面设计与证据边界](docs/TRACE-VIEWER.md) · [三份可导入的历史样本](docs/samples/TRACE-SAMPLES.md)
+源码检出可先运行 `pnpm build`，再用 `node dist/src/index.js trace` 执行同样的导出。输出文件须为新路径。HTML 可直接在浏览器离线打开，浏览器可导入已导出的投影 JSON。默认导出使用结构字段允许列表及会话内别名。`--private` 会额外包含文件路径和命令预览，仅适合本机查看。原始会话可能包含敏感材料，公开前仍需人工审查导出物。Viewer 只读取文件，不执行工具、不恢复会话，也不发送模型请求。终端速查可用 `inspect --trace`。 [界面设计与证据边界](docs/TRACE-VIEWER.md) · [三份可导入的历史样本](docs/samples/TRACE-SAMPLES.md)
 
 ## 架构
 

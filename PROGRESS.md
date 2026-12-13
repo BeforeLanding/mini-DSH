@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 第四阶段候选分支 `improve/portfolio-delivery-phase4` 交付本地 Trace Viewer、零模型费用的 Git 演示和三份脱敏历史样例。示例中调用层局部修复只能通过狭窄测试，共享层修复经预算停止和重开会话后通过独立验收。候选 `37508d1` 的六项必需 CI 均通过，等待合入决定。公开 Release 仍为 v0.3.2。 [合入审查](docs/PORTFOLIO-REVIEW.md) · [Viewer](docs/TRACE-VIEWER.md) · [演示](docs/RECRUITER_WALKTHROUGH.md)
+- v0.4.0 交付本地 Trace Viewer、零模型费用的 Git 演示和三份脱敏历史样例。示例中调用层局部修复只能通过狭窄测试，共享层修复经预算停止和重开会话后通过独立验收。 [发布页](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) · [合入审查](docs/PORTFOLIO-REVIEW.md) · [Viewer](docs/TRACE-VIEWER.md) · [演示](docs/RECRUITER_WALKTHROUGH.md)
 
 - 第三阶段从 `82c171e` 开发。整合验收隔离检出、两条编排历史失败的压力复验、固定外部 runner 本地回收、180 条轨迹的进展分析与 Git A/B 影子通道已完成本地验收。官方 Docker 重评分有环境阻塞，生产停止策略保持默认。 [任务与验收](docs/context-budget/TASKS.md#第三阶段--验证可信度与效率研究2026-12-13)
 
@@ -27,7 +27,7 @@
 - **main 功能撤回验收已通过（v0.2.0 时点；M0 之后 `src/` 已新增只读委派，下列比对不再适用）。** `src/` 与 PR #7 第一父提交 `a5d9191` 一致；构建和 202 文件语法检查、232 文件 lint 通过；正常用户环境完整回归 546 项：516 pass、0 fail、30 平台条件 skipped。公开样例复算、编程夹具及组件基准通过。命令与边界见 [PORT-1 证据](docs/context-budget/CHANGES.md#port-1-main-撤回记忆与只读协作2026-10-30)。
 - **v0.3.1 发布前基线的 CI 证据。** [CI 43438729288](https://github.com/BeforeLanding/mini-DSH/actions/runs/43438729288) 对应 PR #40 合并后的 `20becba`。Ubuntu/Windows × Node 22/24、Linux isolation、Ubuntu package-install 六个必需 job 全部 success，SWE PoC 按配置 skipped。
 - **2026-11-18 的 README 曾使用 34 秒离线演示短片。** 第四阶段候选以实际 Viewer 截图作为首屏。原预算续跑动图可用 [`scripts/demo-resume.tape`](scripts/demo-resume.tape) 重新生成。架构图以 [architecture.svg](docs/images/architecture.svg) 为矢量源。
-- **v0.3.2 已发布（2026-12-11）。** 标签指向 `main` 上的发布提交 `cd5964d`，包含协作加固步骤 1–4。六项必需 CI 检查全部通过。已从公开 Release 重新下载 tarball 与 `SHA256SUMS`，两个附件的 SHA-256 均与本地发布产物一致，下载包也通过清单校验。batch-01 冻结证据 1,340 个文件的 SHA-256 逐一一致，真实模型请求与付费均为 0。[GitHub Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2) · [发布 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/48760835972) · [验收与摘要明细](docs/superagent/CHANGES.md#v032-发布验收2026-12-11)
+- **v0.3.2 已发布（2026-12-11）。** 标签指向 `main` 上的发布提交 `cd5964d`，包含协作加固步骤 1–4。六项必需 CI 检查全部通过。已从公开 Release 重新下载 tarball 与 `SHA256SUMS`，两个附件的 SHA-256 均与本地发布产物一致，下载包也通过清单校验。batch-01 冻结证据 1,340 个文件的 SHA-256 逐一一致，真实模型请求与付费均为 0。[发布 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/48760835972) · [验收与摘要明细](docs/superagent/CHANGES.md#v032-发布验收2026-12-11)
 
 ## 阻塞
 
@@ -37,7 +37,7 @@
 
 ## 下一步
 
-1. 以 [v0.3.2 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2) 交付，验收记录见 [superagent/CHANGES](docs/superagent/CHANGES.md#v032-发布验收2026-12-11)。
+1. 以 [v0.4.0 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) 交付，使用离线演示和公开证据讲解现有能力。
 2. 核对本地简历锚点与五题问答；个人实际贡献和 AI 辅助范围由本人确认，不根据 Git 作者名代作身份判断。
 3. 完整讲解视频待用户安排录制。以下三项已决定不做（2026-11-23）：npm 发布（保持 `private: true`，仅以 GitHub Release 分发）；四臂编排第二批付费评测；项目记忆合入 main（`feat/memory-team-eval-v2` 已删除）。
 4. 多 Agent 编排 M0–M4 的离线部分已经由 PR #26–#30 依次合入 main（2026-11-08）：组合夹具、单/并行/崩溃演示、四臂离线装配与 `--validate-only`。随 v0.3.0 发布。验收证据见 [docs/superagent/CHANGES.md](docs/superagent/CHANGES.md)。四臂第一批结果见[结果页](docs/superagent/RESULTS-20261108.md)；第二批不再执行（2026-11-23 决定），第一批的结论与混杂因素按原样保留。
