@@ -44,9 +44,17 @@ test('trace exposes confirmed and estimated usage, legacy requests, and scoped t
   assert.equal(report.metrics.providerTokens, 12)
   assert.equal(report.metrics.cacheReadTokens, 0)
   assert.equal(report.metrics.stopReason, 'token_budget')
+  assert.equal(report.metrics.model, 'Custom model')
   assert.equal(report.events.find(event => event.type === 'tool/result')?.link, report.events.find(event => event.type === 'tool/start')?.seq)
   assert.ok(report.events.some(event => event.status === 'dispatch unrecorded'))
   assert.doesNotMatch(JSON.stringify(report), /never-export|private-tool-id|unknown-private-model|provider-paid/)
+})
+
+test('trace identifies the configured public DeepSeek model from a qualified run selection', async t => {
+  const { runtime, session, file, save } = await fixture(t)
+  runtime.beginRun(session.id, {}, 'deepseek/deepseek-v4-flash')
+  await save()
+  assert.equal((await readTraceReport(file)).metrics.model, 'deepseek-v4-flash')
 })
 
 test('trace HTML escapes embedded text, preserves input, and refuses to replace an output', async t => {

@@ -33,6 +33,11 @@ function aliases(prefix: string) {
 }
 function preview(value: string) { return value.length > 512 ? value.slice(0, 512) + '…' : value }
 function toolName(raw: string) { return builtin.has(raw) ? raw : 'external tool' }
+function modelName(raw: string, source: TraceOptions['source']) {
+  if (source === 'scripted') return 'Scripted model'
+  const name = raw.startsWith('deepseek/') ? raw.slice('deepseek/'.length) : raw
+  return publicModels.has(name) ? name : 'Custom model'
+}
 
 function project(options: TraceOptions) {
   const report: TraceReport = {
@@ -67,11 +72,7 @@ function project(options: TraceOptions) {
         }
         return
       case 'user/message': row.label = 'User message recorded'; break
-      case 'session/config': {
-        const name = event.data.model
-        report.metrics.model = publicModels.has(name) ? name : options.source === 'scripted' ? 'Scripted model' : 'Custom model'
-        break
-      }
+      case 'session/config': report.metrics.model = modelName(event.data.model, options.source); break
       case 'run/start': case 'run/finish': {
         const state = event.data.state
         row.taskId = task(state.taskId)
@@ -97,7 +98,7 @@ function project(options: TraceOptions) {
           const prior = runIds.get(state.runId)
           if (prior) row.link = prior.seq
         }
-        if (report.metrics.model === undefined) report.metrics.model = publicModels.has(state.model) ? state.model : options.source === 'scripted' ? 'Scripted model' : 'Custom model'
+        if (event.type === 'run/start' || report.metrics.model === undefined) report.metrics.model = modelName(state.model, options.source)
         break
       }
       case 'run/error':
