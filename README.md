@@ -15,7 +15,7 @@ mini-DSH 是面向本地代码仓库的 **Coding Agent Harness**。它用 TypeSc
 ### 离线演示
 
 ```sh
-git clone https://github.com/BeforeLanding/mini-DSH.git
+git clone --branch improve/portfolio-delivery-phase4 https://github.com/BeforeLanding/mini-DSH.git
 cd mini-DSH
 pnpm install --frozen-lockfile
 pnpm trace:demo
