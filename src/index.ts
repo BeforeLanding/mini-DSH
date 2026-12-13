@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import type { createHarness } from './app/create-harness.js'
 
 let harness: Awaited<ReturnType<typeof createHarness>> | undefined
+const traceUsage = 'mini-dsh trace <session-jsonl-path> --out <new.html|new.json> [--private]'
 
 try {
   let args = process.argv.slice(2)
@@ -21,6 +22,16 @@ try {
     const report = await inspectSession(options[0]!, { trace: options.includes('--trace'), tree: options.includes('--tree') })
     console.log(options.includes('--json') ? JSON.stringify(report, null, 2) : formatInspect(report))
     if (!report.integrity.complete) process.exitCode = 2
+  } else if (args[0] === 'trace') {
+    if ((args.length !== 4 && args.length !== 5) || args[1]?.startsWith('--') || args[2] !== '--out' || args[3]?.startsWith('--') || (args[4] !== undefined && args[4] !== '--private'))
+      throw new Error('usage: ' + traceUsage)
+    const { writeTraceReport } = await import('./app/trace-report.js')
+    const report = await writeTraceReport(args[1]!, args[3]!, { showDetails: args[4] === '--private' })
+    console.log('Trace report written to ' + args[3])
+    if (!report.integrity.complete) {
+      console.error(report.integrity.warning)
+      process.exitCode = 2
+    }
   } else if (args[0] === 'demo') {
     if (args.length > 2 || (args.length === 2 && args[1] !== 'fix')) throw new Error('usage: mini-dsh demo [fix]')
     const { runDemo } = await import('./app/demo.js')
@@ -30,9 +41,9 @@ try {
     const { runOrchestrateCli } = await import('./app/orchestrate-cli.js')
     process.exitCode = await runOrchestrateCli(args.slice(1))
   } else if (args.length > 1 || (args.length === 1 && !['--help', '--version', '--show-config', 'demo'].includes(args[0]!))) {
-    throw new Error('usage: mini-dsh [--help|--version|--show-config|demo [fix]] | inspect <session-jsonl-path> [--json] [--trace] [--tree] | orchestrate <run|resume|inspect|list|cleanup> ...')
+    throw new Error('usage: mini-dsh [--help|--version|--show-config|demo [fix]] | inspect <session-jsonl-path> [--json] [--trace] [--tree] | orchestrate <run|resume|inspect|list|cleanup> ... | ' + traceUsage)
   } else if (args[0] === '--help') {
-    console.log('Usage: mini-dsh [--help|--version|--show-config|demo [fix]] [--mcp-config <path>]\n       mini-dsh inspect <session-jsonl-path> [--json] [--trace] [--tree]\n       mini-dsh orchestrate run (--task <text> | --task-file <path>) [--plan <plan.json>] [--verify <cmd>]...\n       mini-dsh orchestrate resume <rootId> [--accept-unknown-usage] [--retry <subtaskId>]... [--skip <subtaskId>]...\n       mini-dsh orchestrate inspect <rootId|log-path> [--json]\n       mini-dsh orchestrate list | cleanup <rootId>\nRun in the target workspace directory. --show-config, inspect, demo, orchestrate inspect/list/cleanup need no API key; interactive, orchestrate run and resume require DEEPSEEK_API_KEY in the environment or current directory .env.\nMCP defaults to no servers; user config: ~/.mini-dsh/mcp.json (override with MINI_DSH_MCP_CONFIG or --mcp-config). Workspace mcp.json is not auto-loaded. Set MINI_DSH_MCP=0 to disable.\nSession logs: ~/.mini-dsh/sessions (override with MINI_DSH_SESSION_DIR). Orchestration logs: ~/.mini-dsh/orchestrations (override with MINI_DSH_ORCHESTRATION_DIR).')
+    console.log('Usage: mini-dsh [--help|--version|--show-config|demo [fix]] [--mcp-config <path>]\n       mini-dsh inspect <session-jsonl-path> [--json] [--trace] [--tree]\n       ' + traceUsage + '\n       mini-dsh orchestrate run (--task <text> | --task-file <path>) [--plan <plan.json>] [--verify <cmd>]...\n       mini-dsh orchestrate resume <rootId> [--accept-unknown-usage] [--retry <subtaskId>]... [--skip <subtaskId>]...\n       mini-dsh orchestrate inspect <rootId|log-path> [--json]\n       mini-dsh orchestrate list | cleanup <rootId>\nRun in the target workspace directory. --show-config, inspect, trace, demo, orchestrate inspect/list/cleanup need no API key; interactive, orchestrate run and resume require DEEPSEEK_API_KEY in the environment or current directory .env.\nMCP defaults to no servers; user config: ~/.mini-dsh/mcp.json (override with MINI_DSH_MCP_CONFIG or --mcp-config). Workspace mcp.json is not auto-loaded. Set MINI_DSH_MCP=0 to disable.\nSession logs: ~/.mini-dsh/sessions (override with MINI_DSH_SESSION_DIR). Orchestration logs: ~/.mini-dsh/orchestrations (override with MINI_DSH_ORCHESTRATION_DIR).')
   } else if (args[0] === '--version') {
     const metadata: unknown = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
     if (!metadata || typeof metadata !== 'object' || !('version' in metadata) || typeof metadata.version !== 'string') throw new Error('package version is unavailable')
