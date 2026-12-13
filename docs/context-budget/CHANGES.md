@@ -2,6 +2,8 @@
 
 ### 第三阶段 M6 · 收口与职责边界（2026-12-13）
 
+提交 `c9b67d0` 的 [交付 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/49062200207) 通过 Ubuntu / Windows × Node.js 22 / 24 四组构建与测试，以及 Ubuntu 隔离和安装检查，共六项。官方 SWE-bench PoC 未启用。仅更新这条 CI 记录的文档提交没有改动受检代码与测试。
+
 生产变更仅涉及宿主整合检查和事件的版本绑定。单 Agent task-verification 保留声明文件合同，Agent Loop、默认停止、模型调用和任务组预算未扩展。外部接入、纯前缀决策、工件采样、评分及测试位于实验层。Windows 正常用户默认 PATH 的 `pnpm check`、`pnpm lint`、`pnpm test` 通过，288 个语法文件、321 个 lint 文件、771 个 Node 测试（741 通过，30 平台跳过，0 失败）。15 个 Python 分析测试通过。历史实验仍没有新官方评分。
 
 ### 第三阶段 M5 · 前瞻影子采样（2026-12-13）
