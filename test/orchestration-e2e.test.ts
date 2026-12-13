@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { diagnoseOrchestration } from './orchestration-diagnostics.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -259,6 +260,7 @@ test('resume finds legacy replayed SHAs on the actual chain and withholds unconf
     return model.chat(request)
   } }
   const resumed = await resumeOrchestrate({ rootId: crashed.rootId, baseDirectory, adapter })
+  if (resumed.status !== 'completed') await diagnoseOrchestration(t, resumed.directory)
   assert.equal(resumed.status, 'completed', resumed.error)
   assert.ok(assignment.includes(`Base commit: ${parent}`))
   for (const commit of replacements) assert.ok(assignment.includes(`"appliedCommit": "${commit}"`))
@@ -296,6 +298,7 @@ test('single mode executes the same plan one worker at a time', async t => {
     repository: repo, goal: 'create three files', plan: compositePlan, baseDirectory, adapter: compositeAdapter(false), model: 'scripted/test',
     mode: 'single', maxWorkers: 2, approval: { writes: 'auto', bash: 'ask', approve: async () => true },
   })
+  if (result.status !== 'completed') await diagnoseOrchestration(t, result.directory)
   assert.equal(result.status, 'completed', result.error)
   const report = await loadOrchestration(result.directory)
   assert.equal(report.state.decision?.mode, 'single')

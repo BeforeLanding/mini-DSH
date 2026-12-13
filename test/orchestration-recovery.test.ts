@@ -9,6 +9,7 @@ import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrato
 import { crashAt, SimulatedCrash } from '../src/orchestration/faults.js'
 import { formatOrchestration, inspectDecision, loadOrchestration } from '../src/orchestration/inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
+import { diagnoseOrchestration } from './orchestration-diagnostics.js'
 
 const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110, source: 'provider' as const, uncertain: false }
 let nextCall = 0
@@ -139,6 +140,7 @@ async function crashDuringSecondPick(t: import('node:test').TestContext) {
     faults: { checkpoint(point) { if (point === 'after-cherry-pick' && ++picks === 2) throw new SimulatedCrash(point) } },
   })
   const { state } = await loadOrchestration(crashed.directory)
+  if (state.integration?.status !== 'started') await diagnoseOrchestration(t, crashed.directory)
   assert.equal(state.integration?.status, 'started')
   assert.equal(state.integration.applied.length, 1)
   return { repo, calls, crashed, integration: state.integration, options: { ...resumeOptions(baseDirectory, adapter), rootId: crashed.rootId } }
@@ -198,6 +200,7 @@ test('a planned attempt is started in place after a crash before attempt/started
   assert.equal(state.state.attempts[state.state.attemptOrder[0]!]?.status, 'planned')
   assert.equal(inspectDecision(state.state)?.startedAttempts, 0)
   const resumed = await resumeOrchestrate({ ...resumeOptions(baseDirectory, scripted(calls)), rootId: crashed.rootId })
+  if (resumed.status !== 'completed') await diagnoseOrchestration(t, resumed.directory)
   assert.equal(resumed.status, 'completed', resumed.error)
   state = await loadOrchestration(resumed.directory)
   assert.equal(state.state.attemptOrder.length, 1)
