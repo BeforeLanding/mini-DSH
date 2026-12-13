@@ -1,5 +1,15 @@
 # 改动与验收证据
 
+### 第四阶段 · 本地观测与交付（2026-12-13）
+
+基线审查 `6cbe237`；只读导出 `85493bd`；真实 Git 离线演示 `85200c5`；历史投影 `852e545`；公开文档 `2515d3a`；tarball CI `431aaf8`；公开模型标识 `000a1f9`；投影类型 `7d73224`；候选 quick start `37508d1`。 [审查](../PORTFOLIO-REVIEW.md) · [Viewer](../TRACE-VIEWER.md) · [演示](../RECRUITER_WALKTHROUGH.md)
+
+候选 `37508d1` 的 Windows 默认 PATH、含空格的新检出完成 `pnpm install --frozen-lockfile --offline`、`pnpm check`、`pnpm lint` 和 `pnpm test`。295 份产物完成语法检查。778 个测试中 748 通过、0 失败、30 个平台条件跳过。lint 的 3 条前端警告未阻塞。独立目录的 tarball 离线安装通过，三份静态资产齐全，旧 `inspect`、`demo fix` 和新 `trace`、`demo trace` 均通过。已在 Windows 重复运行演示，并在 WSL Ubuntu Node 24.16.0 复验。 [候选 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/49095457431)
+
+Chromium 验收覆盖三个桌面尺寸、窄屏、缩放、实际筛选/跳转/导入、3,200 条分页与损坏输入，分别打开三个历史投影。README 图片来自真实演示报告。故障注入产生了可查看的未知工具结果；真实脚本任务经预算停止和会话恢复后通过 14 条独立断言。历史评分保持原口径，模型费用为 0。
+
+`37508d1` 的 GitHub Actions 六项必需检查通过，包括 Windows / Ubuntu × Node.js 22 / 24、Linux isolation 和 Ubuntu 安装。官方 SWE-bench PoC 按配置跳过。记录此证据的后续提交仅改文档，文档回归 13/13。 [完整 Actions 结果](https://github.com/BeforeLanding/mini-DSH/actions/runs/49095457431)
+
 ### 第三阶段 M6 · 收口与职责边界（2026-12-13）
 
 提交 `c9b67d0` 的 [交付 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/49062200207) 通过 Ubuntu / Windows × Node.js 22 / 24 四组构建与测试，以及 Ubuntu 隔离和安装检查，共六项。官方 SWE-bench PoC 未启用。仅更新这条 CI 记录的文档提交没有改动受检代码与测试。
