@@ -36,6 +36,8 @@ mini-DSH 是用 TypeScript ESM 编写、基于 Cordis 插件的编程 Agent Harn
 
 ## 工具与审批
 
+宿主编排验收与单 Agent 声明文件检查有不同契约。编排为每条命令独立检出候选 Git 树；跟踪内容、index 或 HEAD 漂移使证据失效。未跟踪的生成物可在同一条命令内使用；跨步骤依赖应合成一条验收命令。恢复在未结束任务的实际工作树再次校验后才复用带绑定的记录。旧记录可读。该检查不能覆盖命令内部修改后复原、Git filter 的工作树表示差异或写出临时目录和共享元数据。单 Agent 验证仍按用户声明的文件范围绑定内容版本。 [整合验证器](../src/orchestration/verifier.ts) · [单 Agent 验证](../src/core/task-verification.ts)
+
 - `src/core/tool-runtime.ts` 在工具主体运行前，让每个工具都经过同一个集中授权钩子。
 - `src/core/tool-authorization.ts` 只信任声明效果与注册表一致的内置工具。未知或外部工具一律询问；审批绑定到工具调用、参数摘要、工作区和策略版本。
 - 文件工具在审批前后都做真实路径和软链检查。Bash 使用显式构造的子进程环境和一个独立的临时 HOME。这是应用层策略，不是操作系统隔离。

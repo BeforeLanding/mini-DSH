@@ -19,7 +19,7 @@ import { attemptBranch, integrationBranchName, WorktreeManager } from './worktre
 import { runWorker } from './worker.js'
 import type { WorkerAssignment, WorkerConflict, WorkerDependency, WorkerOutcome } from './worker.js'
 import { applyAttempt, collectAndCommit, finishIntegration, IntegrationHistoryError, normalizePath, openIntegration, resolveFinishedIntegration } from './integrator.js'
-import { verifyIntegration } from './verifier.js'
+import { candidateVersionIssue, verifyIntegration } from './verifier.js'
 import { runPlanner } from './planner.js'
 import { ApprovalBroker } from './approval-broker.js'
 import { noFaults, SimulatedCrash } from './faults.js'
@@ -190,7 +190,7 @@ async function taskDependencies(state: OrchestrationState, subtask: SubtaskSpec,
     try {
       if (!await isAncestor(state.repository, integration.head, baseCommit, { signal })) continue
       const commits = await resolveFinishedIntegration(state.repository, state, integration, { signal })
-      const verification = state.verifications.filter(item => item.head === integration.head && item.tree === integration.tree)
+      const verification = state.verifications.filter(item => item.head === integration.head && item.tree === integration.tree && item.binding !== undefined)
       for (const item of applied) {
         const attempt = state.attempts[item.attemptId]!
         const appliedCommit = commits.get(item.attemptId)!
@@ -611,14 +611,18 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
   state = await load()
   if (state.integration?.status === 'finished' && integrationPath && state.integration.head && state.integration.tree) {
     const head = state.integration.head, tree = state.integration.tree
+    const versionIssue = () => candidateVersionIssue(integrationPath!, head, tree, false, options.signal)
+    const before = await versionIssue()
+    if (before) return { status: 'needs_human', failureDetail: before, integrationBranch }
     const commands = new Set<string>()
     for (const subtaskId of integrated) {
       const subtask = plan.subtasks.find(item => item.id === subtaskId)
       for (const command of subtask?.acceptance.commands ?? []) commands.add(command)
     }
     for (const command of ctx.verifyCommands) commands.add(command)
-    const recorded = new Set(state.verifications.filter(item => item.head === head && item.tree === tree).map(item => item.command))
-    const missing = [...commands].filter(command => !recorded.has(command))
+    const required = new Set([...commands].map(command => command.trim()).filter(Boolean))
+    const recorded = new Set(state.verifications.filter(item => item.head === head && item.tree === tree && item.binding !== undefined).map(item => item.command))
+    const missing = [...required].filter(command => !recorded.has(command))
     if (missing.length) {
       await ctx.faults.checkpoint('before-verification')
       const verification = await verifyIntegration({
@@ -626,10 +630,14 @@ async function executeRoot(ctx: RootContext): Promise<RootOutcome> {
         ...(options.signal ? { signal: options.signal } : {}),
       })
       progress(`verification ${verification.passed ? 'passed' : 'failed'}`)
+      if (verification.versionIssue) return { status: 'needs_human', failureDetail: verification.versionIssue, integrationBranch }
+      await ctx.faults.checkpoint('after-verification-recorded')
     }
+    const after = await versionIssue()
+    if (after) return { status: 'needs_human', failureDetail: after, integrationBranch }
     state = await load()
-    const evidence = state.verifications.filter(item => item.head === head && item.tree === tree)
-    const passed = evidence.length > 0 && evidence.every(item => item.exitCode === 0)
+    const evidence = state.verifications.filter(item => item.head === head && item.tree === tree && item.binding !== undefined && required.has(item.command))
+    const passed = required.size > 0 && evidence.length === required.size && evidence.every(item => item.binding === 'checked' && item.exitCode === 0)
     const complete = ctx.decision.waves.flat().every(id => integrated.has(id))
     if (!passed) { finalStatus = 'failed'; failureDetail = 'integrated verification failed' }
     else if (complete) finalStatus = 'completed'

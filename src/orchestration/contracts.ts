@@ -105,7 +105,7 @@ export interface IntegrationStarted { integrationId: string; wave: number; baseC
 export interface IntegrationApplied { integrationId: string; attemptId: string; sourceCommit: string; commit: string }
 export interface IntegrationConflict { integrationId: string; attemptId: string; files: string[] }
 export interface IntegrationFinished { integrationId: string; head: string; tree: string }
-export interface VerificationFinished { head: string; tree: string; command: string; exitCode: number | null; logRef?: string }
+export interface VerificationFinished { head: string; tree: string; command: string; exitCode: number | null; binding?: 'checked' | 'diverged'; logRef?: string }
 
 export type HumanRequestKind = 'approval' | 'conflict' | 'unknown_side_effects' | 'budget_extension' | 'question'
 export interface HumanRequestData {

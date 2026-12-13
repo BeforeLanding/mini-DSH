@@ -173,6 +173,8 @@ export function validateOrchestrationData(type: OrchEventType, data: Record<stri
     case 'verification/finished': {
       sha(data.head, 'head'); sha(data.tree, 'tree'); text(data.command, 'command', 1024)
       if (data.exitCode !== null) integer(data.exitCode, 'exitCode')
+      if (data.binding !== undefined && data.binding !== 'checked' && data.binding !== 'diverged') throw new Error('invalid verification binding')
+      if (data.binding === 'diverged' && data.exitCode !== null) throw new Error('diverged verification cannot carry a bound exit code')
       if (data.logRef !== undefined) ref(data.logRef, 'logRef')
       break
     }
