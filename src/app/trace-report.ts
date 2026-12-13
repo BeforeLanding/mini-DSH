@@ -331,7 +331,7 @@ async function renderHtml(report: TraceReport) {
   const substitutions: Record<string, string> = {
     TRACE_STYLE: '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><style>' + css + '</style>',
     TRACE_DATA: '<script type="application/json" id="trace-data">' + data + '</script>',
-    TRACE_SCRIPT: '<script>' + script + '</script>',
+    TRACE_SCRIPT: '<script type="module">' + script + '</script>',
   }
   return html.replace(/<!-- (TRACE_STYLE|TRACE_DATA|TRACE_SCRIPT) -->/g, (_, key: string) => substitutions[key]!)
 }

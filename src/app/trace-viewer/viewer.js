@@ -1,6 +1,4 @@
 (() => {
-  "use strict";
-
   const byId = (id) => document.getElementById(id);
   const number = new Intl.NumberFormat();
   const pageSize = 80;

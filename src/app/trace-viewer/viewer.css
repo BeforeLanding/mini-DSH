@@ -16,7 +16,7 @@
 }
 
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+:root [hidden] { display: none; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
 button, input, select { font: inherit; color: inherit; }
 button, select, label[for] { cursor: pointer; }
@@ -62,6 +62,7 @@ h1 { font-size: clamp(25px, 2.65vw, 42px); font-weight: 670; letter-spacing: -0.
 .metric { background: var(--surface); min-width: 0; padding: 10px 12px; overflow-wrap: anywhere; }
 .metric dt { color: var(--muted); font-size: 11px; }
 .metric dd { margin-top: 5px; font-family: var(--mono); font-size: clamp(15px, 1.6vw, 24px); font-weight: 650; }
+.fields dd { font-family: var(--mono); white-space: pre-wrap; }
 .metric small { color: var(--muted); font-size: 11px; }
 .metric.known dd { color: var(--accent); }
 .metric.estimate dd, .metric.unknown dd { color: var(--amber); }
@@ -119,7 +120,6 @@ select { max-width: min(135px, 100%); }
 .fields { margin: 14px 0; font-size: 12px; }
 .fields > div { display: grid; grid-template-columns: minmax(72px, 44fr) minmax(0, 56fr); gap: 7px; padding: 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .fields dt { color: var(--muted); }
-.fields dd { font-family: var(--mono); white-space: pre-wrap; }
 .inspector details { margin: 15px 0; }
 summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .notice { padding: 12px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
