@@ -57,6 +57,19 @@ test('trace identifies the configured public DeepSeek model from a qualified run
   assert.equal((await readTraceReport(file)).metrics.model, 'deepseek-v4-flash')
 })
 
+test('trace projection keeps accepted legacy enum values scalar for the browser', async t => {
+  const { runtime, session, file, save } = await fixture(t)
+  const run = runtime.beginRun(session.id, {}, 'offline')
+  runtime.finishRun(run, 'completed')
+  await save()
+  const text = (await readFile(file, 'utf8')).replace('"status":"completed"', '"status":["completed"]')
+  await writeFile(file, text)
+  const report = await readTraceReport(file)
+  assert.equal(report.integrity.complete, true)
+  assert.equal(report.metrics.status, 'completed')
+  assert.equal(report.events.at(-1)?.status, 'completed')
+})
+
 test('trace HTML escapes embedded text, preserves input, and refuses to replace an output', async t => {
   const { base, runtime, session, file, save } = await fixture(t)
   const run = runtime.beginRun(session.id, {}, 'offline')

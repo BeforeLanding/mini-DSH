@@ -75,9 +75,11 @@ function project(options: TraceOptions) {
       case 'session/config': report.metrics.model = modelName(event.data.model, options.source); break
       case 'run/start': case 'run/finish': {
         const state = event.data.state
+        // The historical parser validates enums by string value. Keep the projected schema scalar.
+        const status = String(state.status)
         row.taskId = task(state.taskId)
         row.runId = run(state.runId)
-        row.status = state.previousRunId && event.type === 'run/start' ? 'resumed' : state.status
+        row.status = state.previousRunId && event.type === 'run/start' ? 'resumed' : status
         row.fields = {}
         for (const key of ['maxModelRequests', 'maxToolCalls', 'maxActiveDurationMs', 'maxTotalTokens', 'contextWindowTokens', 'inputTargetTokens', 'requestTimeoutMs'] as const) {
           const limit = state.policy[key]
@@ -93,8 +95,8 @@ function project(options: TraceOptions) {
           activeMs += state.counters.activeDurationMs
           finishes++
           row.fields.activeDurationMs = state.counters.activeDurationMs
-          report.metrics.status = state.status
-          report.metrics.stopReason = state.status
+          report.metrics.status = status
+          report.metrics.stopReason = status
           const prior = runIds.get(state.runId)
           if (prior) row.link = prior.seq
         }
@@ -103,7 +105,7 @@ function project(options: TraceOptions) {
       }
       case 'run/error':
         row.status = 'error'
-        row.fields = { stage: event.data.stage, kind: event.data.errorKind }
+        row.fields = { stage: String(event.data.stage), kind: String(event.data.errorKind) }
         if (event.data.httpStatus !== undefined) row.fields.httpStatus = event.data.httpStatus
         break
       case 'model/start':
@@ -122,24 +124,25 @@ function project(options: TraceOptions) {
           if (request) request.marker = 'recorded'
         } else if (event.type === 'model/rejected') {
           row.status = 'rejected'
-          row.fields.reason = event.data.reason
+          row.fields.reason = String(event.data.reason)
           if (request) request.rejected = true
         } else if (event.type === 'model/end') {
           row.status = event.data.complete ? 'completed' : 'incomplete'
         } else {
           const usage = event.data.usage
-          row.status = usage.source
+          const source = String(usage.source)
+          row.status = source
           row.fields.inputTokens = usage.inputTokens
           row.fields.outputTokens = usage.outputTokens
           row.fields.totalTokens = usage.totalTokens
-          row.fields.source = usage.source
+          row.fields.source = source
           row.fields.uncertain = usage.uncertain
           row.fields.retry = retryRequests.has(event.data.requestId)
           const cache = usage.cacheReadTokens
           const hasCache = typeof cache === 'number' && Number.isSafeInteger(cache) && cache >= 0 && cache <= usage.inputTokens
           if (hasCache) row.fields.cacheReadTokens = cache
           if (request) request.used = true
-          if (usage.source === 'provider') {
+          if (source === 'provider') {
             providerRecords++
             provider += usage.totalTokens; input += usage.inputTokens; output += usage.outputTokens
             if (hasCache) { cacheRecords++; cached += cache }
@@ -151,14 +154,14 @@ function project(options: TraceOptions) {
         retries++
         retryRequests.add(event.data.nextRequestId)
         row.status = 'retry'
-        row.fields = { attempt: event.data.attempt, delayMs: event.data.delayMs, kind: event.data.errorKind, request: modelRequest(event.data.nextRequestId) }
+        row.fields = { attempt: event.data.attempt, delayMs: event.data.delayMs, kind: String(event.data.errorKind), request: modelRequest(event.data.nextRequestId) }
         break
       case 'context/projection':
         row.fields = { estimatedInputTokens: event.data.estimatedInputTokens, reservedOutputTokens: event.data.reservedOutputTokens, safetyMarginTokens: event.data.safetyMarginTokens, prunedTasks: event.data.removedTaskIds.length }
         if (event.data.requestId) row.fields.request = modelRequest(event.data.requestId)
         break
       case 'context/summary-start': case 'context/summary':
-        row.fields = { projectedTokens: event.data.projectedTokens, budgetTokens: event.data.budgetTokens, trigger: event.data.trigger }
+        row.fields = { projectedTokens: event.data.projectedTokens, budgetTokens: event.data.budgetTokens, trigger: String(event.data.trigger) }
         if (event.type === 'context/summary') {
           compactions++
           row.link = event.data.startSeq
@@ -169,7 +172,7 @@ function project(options: TraceOptions) {
       case 'context/summary-end':
         row.status = event.data.outcome.kind
         row.link = event.data.startSeq
-        if (event.data.outcome.kind === 'declined') row.fields = { reason: event.data.outcome.reason }
+        if (event.data.outcome.kind === 'declined') row.fields = { reason: String(event.data.outcome.reason) }
         break
       case 'tool/start': {
         tools++
@@ -184,7 +187,8 @@ function project(options: TraceOptions) {
         const start = toolIds.get(JSON.stringify([event.runId, event.data.toolCallId]))
         if (start) row.link = start.seq
         row.tool = start?.tool ?? (event.data.name ? toolName(event.data.name) : undefined)
-        row.status = event.data.status === 'skipped' || event.data.status === 'unknown' ? event.data.status : event.data.isError ? 'error' : 'completed'
+        const status = String(event.data.status)
+        row.status = status === 'skipped' || status === 'unknown' ? status : event.data.isError ? 'error' : 'completed'
         if (event.data.previewTruncated) row.fields = { previewTruncated: true }
         break
       }
@@ -198,7 +202,7 @@ function project(options: TraceOptions) {
         }
         break
       case 'file/change-result': {
-        row.status = event.data.status
+        row.status = String(event.data.status)
         const change = fileEdits.get(event.data.changeId)
         if (change) {
           row.link = change.row.seq
@@ -215,6 +219,7 @@ function project(options: TraceOptions) {
         break
       case 'verification/result': {
         const { commandResult, files } = event.data
+        const commandStatus = String(commandResult.status)
         const start = checks.get(event.data.verificationId)
         if (start) {
           row.link = start.event.seq
@@ -225,17 +230,17 @@ function project(options: TraceOptions) {
           const before = start.files[i]
           return before?.path === file.path && !file.error && !before.error && before.hash === file.hash && before.location === file.location
         })
-        row.status = commandResult.status === 'exited' && commandResult.exitCode !== 0 ? 'failed'
-          : commandResult.status !== 'exited' || !start || files.some(file => file.error) ? 'unknown'
+        row.status = commandStatus === 'exited' && commandResult.exitCode !== 0 ? 'failed'
+          : commandStatus !== 'exited' || !start || files.some(file => file.error) ? 'unknown'
           : versionMatch ? 'passed' : 'stale'
-        row.fields = { files: files.length, exitCode: commandResult.exitCode, durationMs: commandResult.durationMs, commandStatus: commandResult.status }
+        row.fields = { files: files.length, exitCode: commandResult.exitCode, durationMs: commandResult.durationMs, commandStatus }
         break
       }
       case 'group/budget-reserved': row.fields = { reservedTokens: event.data.reserve }; break
       case 'group/usage-unknown': row.status = 'unknown'; break
       case 'group/budget-settled': row.fields = { totalTokens: event.data.usage.totalTokens, source: event.data.usage.source, overrun: event.data.overrun }; break
-      case 'delegation/child-created': row.fields = { role: event.data.role }; break
-      case 'delegation/child-finish': row.status = event.data.status; break
+      case 'delegation/child-created': row.fields = { role: String(event.data.role) }; break
+      case 'delegation/child-finish': row.status = String(event.data.status); break
     }
     report.events.push(row)
   }
