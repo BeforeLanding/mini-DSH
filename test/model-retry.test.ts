@@ -56,3 +56,20 @@ test('auth, partial streams, exhausted request budget and excess Retry-After nev
     assert.equal(h.session.events.filter(event => event.type === 'run/finish').length, 1)
   }
 })
+
+test('main retry refuses insufficient tokens and shrinks its output at the exact minimum', async () => {
+  for (const [limit, expected] of [[800, [100]], [1282, [100, 50]]] as const) {
+    const caps: (number | undefined)[] = []
+    const h = harness(async request => {
+      caps.push(request.maxOutputTokens)
+      if (caps.length === 1) throw new ProviderError('transient', 503, true)
+      return { content: 'done' }
+    })
+    h.loop.random = () => 0
+    const run = h.agent.send('x'.repeat(1000), { budget: { maxTotalTokens: limit, maxOutputTokens: 100, minimumOutputTokens: 50 } })
+    if (limit === 800) await assert.rejects(run, /token_budget/)
+    else assert.equal(await run, 'done')
+    assert.deepEqual(caps, expected)
+    assert.equal(h.sessions.latestRun(h.session.id)?.counters.modelRequests, expected.length)
+  }
+})

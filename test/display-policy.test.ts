@@ -18,23 +18,38 @@ test('展示面不含未决占位语', () => {
     }
 })
 
-test('展示面不展示模型评测分数与费用', () => {
+const readWithoutHistoricalResults = (doc: string) => {
+    const source = read(doc)
+    return doc === 'README.md' ? source.replace(/\n## 评测\n[\s\S]*?(?=\n## |$)/, '') : source
+}
+
+test('展示面在限定的历史评测小节之外不展示模型评测分数与费用', () => {
     for (const doc of displayDocs) {
-        const source = read(doc)
+        const source = readWithoutHistoricalResults(doc)
         assert.equal(/\$\s?\d/.test(source), false, `${doc} 出现美元金额`)
         assert.equal(/^\|.*\|\s*\d+\s*\/\s*\d+\s*\|/m.test(source), false, `${doc} 出现 x/y 形式的分数表`)
         assert.equal(/(提升|成功率|完成率)[^。\n]{0,12}\d/.test(source), false, `${doc} 出现结果百分比结论`)
     }
 })
 
-// 模型评测只发布 SWE-bench 一项：README 写到结果时，同一节里必须同时有成本、逐项消融的限制与结果页链接，
-// 不允许只摘出分数。展示面的美元金额、分数表与“提升/成功率+数字”句式仍由上一条用例拦截。
+// 历史三臂表允许显示实际成绩和估价，必须在同一节说明计数、回收机制和适用限制。
 test('README 的评测结论连同成本、限制与结果页一起出现', () => {
     const section = read('README.md').split('\n## ').find(part => part.startsWith('评测\n'))
     assert.ok(section, 'README 缺少“评测”一节')
     assert.match(section, /\]\(docs\/SWE-BENCH-RESULTS\.md\)/, '评测一节须链接结果页')
     assert.match(section, /成本/, '评测一节须写成本')
     assert.match(section, /逐项消融/, '评测一节须写未做逐项消融')
+    for (const required of ['SWE-bench Verified', '270 次', '正常完成且通过', '预算停止且通过', '空补丁', '请求', '原生提交', '留存', '官方重评分']) {
+        assert.ok(section.includes(required), `历史结果须同时披露：${required}`)
+    }
+    const official = new Map([['mini-DSH full', '74/90'], ['mini-DSH minimal', '61/90'], ['mini-SWE-agent 2.4.6', '57/90']])
+    const rows = section.split('\n').filter(line => /^\| [^|]+ \| \d+\/\d+ /.test(line))
+    assert.equal(rows.length, official.size, '展示面只列历史三臂的官方分数')
+    for (const row of rows) {
+        const [, arm, score] = row.split('|').map(cell => cell.trim())
+        assert.equal(score, official.get(arm), `历史官方分数变动：${arm}`)
+        official.delete(arm)
+    }
 })
 
 test('SWE-bench 结果页写明设置、题目划分、检验、成本与限制', () => {

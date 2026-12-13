@@ -2,7 +2,7 @@ import type { Usage } from '../core/budget.js'
 import type { GroupReservation, TaskGroupPolicy } from '../core/task-group-budget.js'
 import type {
   ApprovalRequestedData, ApprovalResolvedData, AttemptBudget, AttemptOutcome, HumanRequestData, HumanResolvedData,
-  IntegrationApplied, OrchestrationConfig, OrchestrationEventUnion, PlanDecision, PlanRecorded, RootBudget, RootStatus,
+  IntegrationApplied, OrchestrationConfig, OrchestrationEventUnion, PlanDecision, PlanRecorded, RootBudget, RootStatus, VerificationFinished,
 } from './contracts.js'
 
 export type AttemptStatus = 'planned' | 'starting' | 'running' | 'finished' | 'cancelled' | 'interrupted' | 'skipped' | 'failed'
@@ -59,7 +59,7 @@ export interface IntegrationState {
   conflicts: { attemptId: string; files: string[]; appliedBefore: number }[]
 }
 
-export interface VerificationState { head: string; tree: string; command: string; exitCode: number | null; logRef?: string }
+export type VerificationState = VerificationFinished
 export interface HumanState { request: HumanRequestData; response?: HumanResolvedData }
 export interface ApprovalState { request: ApprovalRequestedData; response?: ApprovalResolvedData }
 
@@ -275,7 +275,8 @@ function foldEvent(state: OrchestrationState, event: OrchestrationEventUnion) {
       const integration = state.integration
       if (integration?.status !== 'finished') throw new Error('verification requires a finished integration')
       if (event.data.head !== integration.head || event.data.tree !== integration.tree) throw new Error('verification evidence is not bound to the integration tree')
-      if (state.verifications.some(item => item.tree === event.data.tree && item.command === event.data.command)) throw new Error('duplicate verification evidence')
+      if (state.verifications.some(item => item.head === event.data.head && item.tree === event.data.tree && item.command === event.data.command &&
+        (item.binding !== undefined || event.data.binding === undefined))) throw new Error('duplicate verification evidence')
       state.verifications.push(structuredClone(event.data))
       state.status = 'verifying'
       return
@@ -319,16 +320,20 @@ function foldEvent(state: OrchestrationState, event: OrchestrationEventUnion) {
     case 'root/finish': {
       if (state.finished) throw new Error('duplicate root/finish')
       const data = event.data
+      // 新绑定的验收只为其候选版本负责；旧日志没有绑定字段，保留历史重放口径。
+      const evidence = state.verifications.some(item => item.binding !== undefined)
+        ? state.verifications.filter(item => item.binding !== undefined && item.head === state.integration?.head && item.tree === state.integration?.tree)
+        : state.verifications
       if (data.status === 'completed') {
         if (!state.decision || state.integration?.status !== 'finished') throw new Error('completed root requires a finished integration')
-        if (!state.verifications.length || state.verifications.some(item => item.exitCode !== 0)) throw new Error('completed root requires passing verification evidence')
+        if (!evidence.length || evidence.some(item => item.exitCode !== 0)) throw new Error('completed root requires passing verification evidence')
         const applied = new Set(state.integrations.flatMap(item => item.applied.map(appliedItem => appliedItem.attemptId)))
         const subtasks = state.decision.waves.flat()
         if (!subtasks.every(id => state.attemptOrder.some(attemptId => { const attempt = state.attempts[attemptId]!; return attempt.subtaskId === id && attempt.outcome === 'succeeded' && applied.has(attemptId) }))) throw new Error('completed root requires every subtask integrated')
       }
       if (data.status === 'partial') {
         if (state.integration?.status !== 'finished') throw new Error('partial root requires a finished integration')
-        if (!state.verifications.length || state.verifications.some(item => item.exitCode !== 0)) throw new Error('partial root requires passing evidence for the integrated part')
+        if (!evidence.length || evidence.some(item => item.exitCode !== 0)) throw new Error('partial root requires passing evidence for the integrated part')
       }
       state.finished = { status: data.status, reportRef: data.reportRef }
       state.status = data.status

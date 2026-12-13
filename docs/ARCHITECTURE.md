@@ -19,15 +19,29 @@ mini-DSH 是用 TypeScript ESM 编写、基于 Cordis 插件的编程 Agent Harn
 ## 模型、重试与预算
 
 - `src/models/deepseek.ts` 是 provider 适配器。它把失败归类为有界的 `ProviderError` 类型，绝不在错误中保存响应正文或响应头。
-- `src/core/model-dispatch.ts` 为每次尝试把关；`src/core/run-budget-runtime.ts` 结算请求、主动时间、token、审批和取消。
-- `src/core/model-error.ts` 与 `run/error` 事件让失败阶段和安全消息对 `inspect` 可见。缺失的 usage 记为 `unknown`，绝不当成 0。
+- 主模型及自动/手动摘要在每次尝试前计算请求数、输入和可用输出额度。`src/core/run-budget-runtime.ts` 负责准入、可中断的请求超时、主动时间和审批。`src/core/model-dispatch.ts` 共用派发与持久化边界，主循环和摘要分别解读业务结果。
+- `src/core/model-error.ts` 与 `run/error` 事件保留安全失败原因。收到 provider usage 时原样记录来源。已越过派发边界但缺 usage 的本地尝试保留不确定估算，组账本用保守预留。两者都无法给出供应商真实用量。
 - `src/core/token-calibration.ts` 只根据 provider usage 观察估算误差，并让可选的校准层保持保守（乘数 ≥ 1）。
 
+| 生命周期 | 可重放证据 | 恢复判定 |
+| --- | --- | --- |
+| 规划/准入 | 主请求可有 `context/projection`，重试链接记录下一次 ID | 没有开始事件时无派发依据 |
+| 本地意图 | 新格式 `model/start` 含请求用途和派发追踪标记 | 没有 `model/dispatch` 时可补记未派发 |
+| 组预留与冷却 | 委派、planner、worker 复用同一模型路径，再由共享账本预留 | 仅有预留时可释放，已有组派发事件时需保守处理 |
+| 派发边界 | `model/dispatch` 持久化后，适配器才可被调用 | 事件存在仍可能没有网络请求。无结果时只能按未知 |
+| 确定未发 | `model/rejected` 可由本地取消、显式拒绝或恢复的意图产生 | 撤销本地次数，无用量；恢复不派发 |
+| 响应、失败或取消 | `model/fragment`、`model/usage`、`model/end` 与 `run/finish` | 部分流不 HTTP 重放；只有 usage 时保留该值并补结束。旧日志无派发标记时按旧契约保守推断 |
+
+旧行为在投影时计算一次输出额度，摘要有独立请求等待，历史 `model/start` 同时表示意图与可能发送。当前设计只把共同的准入和落盘边界放在共享路径。磁盘和供应商无法原子提交，已落盘派发标记后仍有不可判定窗口。 [回归与取舍](HARNESS-CASES.md)
+
 ## 工具与审批
+
+宿主编排验收与单 Agent 声明文件检查有不同契约。编排为每条命令独立检出候选 Git 树；跟踪内容、index 或 HEAD 漂移使证据失效。未跟踪的生成物可在同一条命令内使用；跨步骤依赖应合成一条验收命令。恢复在未结束任务的实际工作树再次校验后才复用带绑定的记录。旧记录可读。该检查不能覆盖命令内部修改后复原、Git filter 的工作树表示差异或写出临时目录和共享元数据。单 Agent 验证仍按用户声明的文件范围绑定内容版本。 [整合验证器](../src/orchestration/verifier.ts) · [单 Agent 验证](../src/core/task-verification.ts)
 
 - `src/core/tool-runtime.ts` 在工具主体运行前，让每个工具都经过同一个集中授权钩子。
 - `src/core/tool-authorization.ts` 只信任声明效果与注册表一致的内置工具。未知或外部工具一律询问；审批绑定到工具调用、参数摘要、工作区和策略版本。
 - 文件工具在审批前后都做真实路径和软链检查。Bash 使用显式构造的子进程环境和一个独立的临时 HOME。这是应用层策略，不是操作系统隔离。
+- Windows Bash 工具、worktree 准备和整合验收共用 Git Bash 解析器；Linux 保留各自原解释器。明确注入的 Docker/WSL runner 保留其执行环境。 [宿主解析](../src/core/host-shell.ts)
 
 ## 可选只读委派
 
@@ -47,6 +61,10 @@ mini-DSH 是用 TypeScript ESM 编写、基于 Cordis 插件的编程 Agent Harn
 - 必需的 CI 隔离 job 会安装 bubblewrap、准备固定版本的 Node 运行时，并在任何必需的测试被跳过时失败。
 - `scripts/recompute-report.ts` 校验 `SHA256SUMS`，从 `events.jsonl` 重建 `report.json`，并与 `docs/RESULTS.md` 比较。合成样例与能力主张相互独立。
 
+## 只读轨迹投影
+
+[`trace-report.ts`](../src/app/trace-report.ts) 将会话 JSONL 派生为可离线打开的 HTML 或结构化 JSON。原始会话仍供 `inspect` 和恢复逻辑读取。浏览器消费投影文件，不加载执行 Harness、模型适配器或工具。默认投影仅允许审核过的结构字段并使用局部别名；显式私有导出可以带有限的文件路径和命令预览。阅读轨迹时，将缺失或未能证明的状态保留为未知；当文件版本变化时，检查成功只能作为原候选的历史证据。 [使用与复现](USAGE.md#trace-viewer)
+
 ## 安装后的 CLI
 
-`mini-dsh` 提供 `--help`、`--version`、`--show-config`、`inspect` 和离线的 `demo [fix]`。交互式使用需要 `DEEPSEEK_API_KEY`；`demo`、`inspect` 和 `--show-config` 不需要。
+`mini-dsh` 提供 `--help`、`--version`、`--show-config`、`inspect`、`trace` 和离线的 `demo [fix|trace]`。需要模型密钥的场合包括真实交互、使用真实模型的编排与续跑。

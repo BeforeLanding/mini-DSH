@@ -282,7 +282,7 @@ test('cancellation during the summary call is a decline and never writes an appl
   const { h, run } = longSingleTaskSession(async () => { controller.abort(); return { content: structuredSummary('Read the call site.') } })
 
   const outcome = await compaction(h).compact(attemptFor(run, h.session.id, {
-    signal: controller.signal, check: () => { throw new BudgetStop('timeout', run) } }))
+    signal: controller.signal, check: () => { if (controller.signal.aborted) throw new BudgetStop('timeout', run) } }))
   assert.deepEqual(outcome, { kind: 'declined', reason: 'cancelled' })
   assert.equal(summaries(h).length, 0)
   assert.equal(summaryStarts(h).length, 1)

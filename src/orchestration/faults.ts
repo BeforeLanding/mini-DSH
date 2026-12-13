@@ -16,6 +16,7 @@ export type FaultPoint =
   | 'after-conflict-rerun-decision'
   | 'before-verification'
   | 'after-verify-command'
+  | 'after-verification-recorded'
 
 export interface FaultInjector { checkpoint(point: FaultPoint): void | Promise<void> }
 

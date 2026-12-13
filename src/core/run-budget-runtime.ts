@@ -9,6 +9,10 @@ export const systemClock: Clock = {
   now: () => performance.now(), setTimeout: (callback, ms) => setTimeout(callback, ms),
   clearTimeout: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
 }
+export function checkModelRequestLimit(state: RunState) {
+  const limit = state.policy.maxModelRequests
+  if (limit !== undefined && state.counters.modelRequests >= limit) throw new BudgetStop('max_steps', state)
+}
 export class RunBudgetRuntime {
   #controller = new AbortController()
   #timer: unknown
@@ -35,6 +39,7 @@ export class RunBudgetRuntime {
   }
   stop(reason: Exclude<StopReason, 'completed'>) { if (!this.signal.aborted && !this.#closed) this.#controller.abort(new BudgetStop(reason, this.state)) }
   check() { const reason = this.stopReason; if (reason) { this.stop(reason); throw new BudgetStop(reason, this.state) } }
+  waitForModel<T>(work: () => Promise<T>) { return this.wait(work, this.policy.requestTimeoutMs ?? 180_000) }
   outputAllowance(inputTokens: number): number | undefined {
     if (this.policy.maxTotalTokens === undefined) return this.policy.maxOutputTokens
     const maximum = this.policy.maxOutputTokens ?? 16_384

@@ -1,5 +1,101 @@
 # 改动与验收证据
 
+### 第四阶段 · 本地观测与交付（2026-12-13）
+
+基线审查 `6cbe237`；只读导出 `85493bd`；真实 Git 离线演示 `85200c5`；历史投影 `852e545`；公开文档 `2515d3a`；tarball CI `431aaf8`；公开模型标识 `000a1f9`；投影类型 `7d73224`；候选 quick start `37508d1`。 [审查](../PORTFOLIO-REVIEW.md) · [Viewer](../TRACE-VIEWER.md) · [演示](../RECRUITER_WALKTHROUGH.md)
+
+候选 `37508d1` 的 Windows 默认 PATH、含空格的新检出完成 `pnpm install --frozen-lockfile --offline`、`pnpm check`、`pnpm lint` 和 `pnpm test`。295 份产物完成语法检查。778 个测试中 748 通过、0 失败、30 个平台条件跳过。lint 的 3 条前端警告未阻塞。独立目录的 tarball 离线安装通过，三份静态资产齐全，旧 `inspect`、`demo fix` 和新 `trace`、`demo trace` 均通过。已在 Windows 重复运行演示，并在 WSL Ubuntu Node 24.16.0 复验。 [候选 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/49095457431)
+
+Chromium 验收覆盖三个桌面尺寸、窄屏、缩放、实际筛选/跳转/导入、3,200 条分页与损坏输入，分别打开三个历史投影。README 图片来自真实演示报告。故障注入产生了可查看的未知工具结果；真实脚本任务经预算停止和会话恢复后通过 14 条独立断言。历史评分保持原口径，模型费用为 0。
+
+`37508d1` 的 GitHub Actions 六项必需检查通过，包括 Windows / Ubuntu × Node.js 22 / 24、Linux isolation 和 Ubuntu 安装。官方 SWE-bench PoC 按配置跳过。记录此证据的后续提交仅改文档，文档回归 13/13。 [完整 Actions 结果](https://github.com/BeforeLanding/mini-DSH/actions/runs/49095457431)
+
+### 第三阶段 M6 · 收口与职责边界（2026-12-13）
+
+提交 `c9b67d0` 的 [交付 CI](https://github.com/BeforeLanding/mini-DSH/actions/runs/49062200207) 通过 Ubuntu / Windows × Node.js 22 / 24 四组构建与测试，以及 Ubuntu 隔离和安装检查，共六项。官方 SWE-bench PoC 未启用。仅更新这条 CI 记录的文档提交没有改动受检代码与测试。
+
+生产变更仅涉及宿主整合检查和事件的版本绑定。单 Agent task-verification 保留声明文件合同，Agent Loop、默认停止、模型调用和任务组预算未扩展。外部接入、纯前缀决策、工件采样、评分及测试位于实验层。Windows 正常用户默认 PATH 的 `pnpm check`、`pnpm lint`、`pnpm test` 通过，288 个语法文件、321 个 lint 文件、771 个 Node 测试（741 通过，30 平台跳过，0 失败）。15 个 Python 分析测试通过。历史实验仍没有新官方评分。
+
+### 第三阶段 M5 · 前瞻影子采样（2026-12-13）
+
+冻结任务、规则和配置哈希，等待宿主明确确认写入者静止，在已确认序号保存首次 A 与原始执行最终 B，用独立 Git 检出评分。记录版本、预算、理由和采样耗时，限制次数、补丁字节和进程时间；不可用、空、执行失败或不完整分列。只共用必要的临时 index 和补丁校验。17 项定向通过，覆盖两端的通过/失败组合、取消和限额、实际脚本化 Harness 在首次劣质候选后继续并修复。12 题预注册为草案，无新模型调用，无默认启用。 [工具与预注册](../PROSPECTIVE-SHADOW.md)
+
+### 第三阶段 M4 · 进展与验证证据（2026-12-13）
+
+180 条已曝光轨迹按前缀回放。可观察最终内容锚点 144 条，有正后缀 137 条。Matplotlib 合成夹具区分共享 helper、调用点 workaround 与改弱测试。新规则分离验证缺口与红转绿、版本及独立需求声明。历史缺该声明，0/180 建议停止，最后观察点 142 条建议补验证、7 条弃权。保留不可测的误停与实际收益。Windows 8 新、7 旧 Python 测试通过；WSL 两次复算字节相同，SHA-256 `25a209c10be1b8a1e4f8c7450e742dfcf099eeca6bb515cea9c43df61e616c2c`。 [方法和分位数](../PROGRESS-EVIDENCE.md)
+
+### 第三阶段 M3 · 固定外部 runner 接入（2026-12-13）
+
+以薄补丁接入历史 `b4b7c43` 的一次性 Git archive，保持冻结分支、原始预测和 74/61/57 不动。发布的补丁已在第二份干净 archive 校验、应用并比较测试源码。WSL Linux Node 24.16.0 构建与 17 项定向通过，包括真实 POSIX 子进程的预算 SIGTERM 和未修改 mini-SWE-agent 2.4.6 CLI 在本地 Git、脚本模型上的正常提交。记录观察、信号、关闭、容器清理、原生读取和快照阶段；实际首次触线保持未知。Docker 引擎管道和 WSL integration 均不可用，未核实镜像 cache，官方重评分 0。 [接入与复验](../SWE-EXTERNAL-STAGE3.md)
+
+### 第三阶段 M2 · 编排压力与失败诊断（2026-12-13）
+
+第二阶段两个日志分别显示，第二次 cherry-pick 的注入检查点预期状态 started、实际 finished，以及旧 SHA 链恢复结束时整合验收失败。历史失败仅保留断言与归纳错误，实际 Git 状态、命令退出码和 stderr 均未保留。无法判定文件锁、进程清理、资源争用或具体运行条件。本轮初次并行编排集又观察到旧 SHA 测试及另外两条验收失败，当时未保留同级诊断；随后的定向集 31/31。
+
+加入只针对合成编排用例的失败诊断，在夹具清理之前记录有界验收 artifact（Git Bash 路径、退出码、stdout/stderr、绑定状态）与 attempt/整合事件。最终固定矩阵对两条历史失败用例用正常 Windows 默认 PATH，在串行（1）、低并发（4）、默认并发各执行 3 轮，共 18/18。所有断言保留。用例范围和次数不足以证明偶发问题消失。已有 [CI 工作流](https://github.com/BeforeLanding/mini-DSH/actions/runs/49061823451) 以 workflow_dispatch 触发，不调整平台或测试规则。
+
+### 第三阶段 M1 · 整合验收的候选版本（2026-12-13）
+
+旧版本真实红测 0/3。脏候选仍通过，改变源码或 index 的命令分别返回 0，后续命令读到前一条命令的改动。改为每条命令冻结 HEAD/tree 独立检出；检查其 index、跟踪文件和 HEAD 的持久变化，生成物不传给下一条。版本不明、污染或清理失败均不能作为通过，artifact 保留进程退出和版本证据。工作树漂移拒绝复用，旧事件仍保留，新检查取代未绑定证据。
+
+Windows 三条红测与六条新增/扩展验证回归通过，最终状态/验收定向 10/10；原生 WSL Linux Node 24.16.0 的 Git 验收夹具 3/3。崩溃前已落盘的新证据在干净同版本恢复可复用，同 HEAD 脏文件、树未改变但 HEAD 不同均阻止复用。边界仅覆盖 Git 语义可观察的稳定内容，不能检测命令内部改后复原、共享 Git 元数据攻击、外部副作用或系统隔离。
+
+### 第二阶段 M1a · 每次物理尝试准入（2026-12-12）
+
+- 基线 `e404543` 的 TypeScript 构建、278 文件语法、310 文件 Biome 通过。Windows 默认环境 730 项中 678 通过、22 失败、30 平台跳过。阶段一已核实相同基线 Git Bash 优先为 700/0/30。基线阶段沙箱内 pnpm 引导受限，使用直接 Node 与已安装 Biome。
+- 先构建并运行四个失败测试。在模型适配器入口复现主请求旧 cap 重发、空摘要继续主请求、摘要重试和无单请求超时。修复后上述回归与既有测试通过，主模型与摘要重新计算余量，摘要单次请求和运行时钟受控，预算不足时正确关闭摘要括号。
+- 验收 `node scripts/build.js`、`node scripts/check-syntax.js`（278 文件）、`node node_modules/@biomejs/biome/bin/biome check .`（310 文件），以及 `node --test dist/test/model-retry.test.js dist/test/compaction-trigger.test.js dist/test/compaction-runtime.test.js dist/test/compaction-recovery.test.js dist/test/deadline.test.js dist/test/decisions-doc.test.js`（55 通过）。全部使用离线数据。
+
+### 第二阶段 M1b · 可重放的模型派发边界（2026-12-12）
+
+新日志先持久化 `model/start` 作为本地请求意图，再在适配器调用前持久化 `model/dispatch`。已知没有进入适配器时追加 `model/rejected` 并撤销本地计数。仅有 `start` 的新日志恢复为未派发；有 `dispatch` 无 usage 时保留不确定估算，不能判断供应商是否实际收到。已持久化 provider usage 但未闭合时补结束标记，保留原 usage。旧日志的 `model/start` 保持保守推断。写盘与外部请求没有原子事务。
+
+离线 red 复现了已知取消没有拒绝事件，恢复错误补用量。green 另覆盖意图、派发、结算三个截断点。相关构建、语法与 Biome 通过，模型、压缩、恢复、委派及记账回归在本轮联合验收 81 项通过。
+
+### 第二阶段 M1b2 · 组预留与冷却（2026-12-12）
+
+将共享账本的派发意图移动到 cooldown 之后。此前取消不会产生适配器调用，却已写派发事件。新增测试先观察到错误派发意图，修复后确认只释放预留，无未知耗用或残留在途。组派发标记与会话标记分别落盘。崩溃时已有组派发标记依旧采用组账本的保守语义，实时可证明未进入适配器时释放。429 冷却与委派 reserved/dispatched/settled 故障回归通过。
+
+### 第二阶段 M1c · 请求用途与投影归属（2026-12-12）
+
+当前日志的 inspect 使用显式请求用途，旧日志使用完整摘要括号，均将摘要重试归于摘要。request_trace 取派发前最后一次同 ID 的投影，主调用的重试可追到根投影。仅无 ID 旧投影使用位置推断。已知未发出的适配器显式拒绝维持零次请求与零 usage 事件。构建、278 文件语法、310 文件 Biome 及 compaction-trigger/task-trace/session-inspect/context 共 41 项通过。
+
+首次 M1 全量 Windows 回归以本进程 Git Bash 优先运行，737 项中 705 通过、30 跳过；两项失败均为文档一致性检查。同步恢复代码锚点与 PROGRESS 日期后，重跑两组文档回归。最终全量结果见 M2 验收记录。
+
+追加检查活跃日志：旧 inspect 将已落盘意图立即计为已派发和用量缺失。新增用例按两次文件快照核对，现将意图计为已准备，直到派发边界落盘才记尝试及未知用量。
+
+收尾检查补订组截止边界：组派发意图之后仍须等待会话派发标记持久化。可控时钟在此窗口到期时，旧行为仍可进入适配器。新增红测后把最后一次组状态核对放在进入适配器前的同步检查，立即拒绝并释放预留。
+
+### 第二阶段 M2 · Windows 本机 shell（2026-12-12）
+
+工具此前优先用 Git Bash，worktree prepare/整合验收直接用 PATH 中的 `bash`，会进入 WSL。统一为本机解析器，Windows 选择 Git for Windows 的绝对路径，可从标准、用户级或带安装标志的自定义 PATH 发现。显式指定优先。Bash 工具继续使用 `-lc`，宿主编排用 `-c`；POSIX 仍分别使用 Bash 与 `/bin/sh`。明确配置的 Docker/WSL 等注入执行器仍由各自适配器选择后端。
+
+旧代码显式解释器缺失只返回 ENOENT，新红绿测试验证结构化错误与补救提示。命令的审批、目录复查、环境筛选、超时和有界输出继续由原路径处理。验收 artifact 记录解释器选择，成功工具结果的 wire 格式保留。
+
+Windows 正常权限默认 PATH 定向 28/28，Git Bash 优先 4/4，WSL 启动器优先 4/4。默认 PATH 全量 `node --test --test-concurrency=4 'dist/test/*.test.js'` 743 项，713 通过、0 失败、30 平台条件跳过，覆盖 M1 的全量复验。TypeScript 构建、280 产物语法、312 文件 Biome 通过。POSIX 选择有模拟测试，本轮尚未执行 Linux 全量。系统 PATH 未修改。
+
+### 第二阶段 M3a · 统一工作区快照（2026-12-12）
+
+旧导出在工作区实际执行 `git add -A`。回归先观察到真实 index 多了 `input.txt`。新实验 helper 以冻结 Git base 和临时 index 导出二进制兼容的共同快照。原生、空、缺失、不可用和评分输入有明确来源，证据目录在工作区外，使用排除清单及 SHA-256。宿主等待生产者停止，Docker 停止后保留 bind mount，到工件回收完成才可释放目录。
+
+严格构建及 14 项专项验收通过。覆盖正常原生提交和 SIGTERM 后等价快照、生产者仍活跃不回收、改后崩溃、预算停止仍有正确候选、错误补丁仍由评分拒绝、空与不可用区分、增删和二进制变更、真实 index、排除项及字节篡改。当前实验 runner 已接快照，真实外部 runner 仍位于冻结实验提交，仅通过独立进程夹具验证它需要实现的接口。
+
+### 第二阶段 M3b · 历史三臂脱敏复算（2026-12-12）
+
+从六份校验通过的冻结文件、三臂评分报告和现存工作区生成 270 行受限逐题数据，官方通过集和空补丁集逐臂一致。独立 `node dist/scripts/swebench/recompute-history.js` 复算 57/61/74、Wilson 区间及全 90 对的 exact McNemar，区分未提交预测和工作区留存候选。专项历史测试和 docs-links 3 项通过，覆盖正常、缺失 usage、错配 ID 与误写重评分字段。保留历史原评分，尚未重评分。现有 Docker daemon/integration 不可用，精确镜像缓存未确认，无下载或模型请求。
+
+### 第二阶段 M4 · 历史轨迹影子规则（2026-12-12）
+
+工具先按前缀回放判据，再独立连接最终版本与评分。Windows `python -B scripts/swebench/test-shadow-stop.py` 7/7 通过；WSL 真实回放 full/minimal 180 条，provider 用量关联覆盖 180/180，未执行模型和评分。宽松、版本匹配直接验证、明确红转绿分别对 full 的 78、17、1 条提出停止；仍有 9、4、1 条候选匹配最终未通过内容。Matplotlib 两条规则错误接受，scikit-learn 宽松规则能标出 319,882 token 的历史后缀，严格规则弃权。保留负结果，生产默认不启用。 [实验详解](SWE-SHADOW-STOP.md)
+
+M3 后首次 Windows 全量 750 项，719 通过、30 跳过、1 失败。失败为跨二次 cherry-pick 崩溃用例，隔离在默认 PATH 连续重跑四次均通过。完整复验见第二阶段收尾。
+
+### 第二阶段 M5 · 工程案例与架构收尾（2026-12-12）
+
+补充架构中意图、预留、派发、拒绝、部分流、结算与旧日志恢复表，编写五个包含最小复现或历史证据的案例，更新五分钟展示和文档索引。修正阶段四新报告漏入专题索引的问题。链接、索引、关键代码锚点和进度格式专项通过。编排工作树的验收命令可能改变 tracked 内容，阶段一证据及下一步在案例中保留。
+
+最终正常 Windows 用户权限、默认 PATH 下确认固定 pnpm 11.22.0。`pnpm check` 通过（类型、构建及 284 文件语法），`pnpm lint` 通过（317 文件），`pnpm test` 共 751 项，721 通过、0 失败、30 条平台条件跳过。同步索引后、增加最后一条组截止用例前另有 750 项全量通过（720/0/30）。早先两次全量各有一次不同的编排恢复或验收测试失败，最终全量未复现，原因未确认。WSL 六份历史冻结文件哈希仍匹配。未运行 Linux Node 全量、官方 Docker 重评分或新增付费模型调用。
+
 ### ET 收尾：零付费端到端报告 `pnpm eval:report-orchestration`（2026-11-11）
 
 新增薄入口 `scripts/eval-orchestration-report.ts`：`pnpm eval:report-orchestration -- --evidence-root <批次目录> [--public-sample <json>] [--out <新文件>]`。从历史证据目录出发——计划取自冻结 manifest 的 `runOrder`（不是今天的 `assembleRunMatrix`），记录取自 `runs/*/run.json`——重算各臂的交付率、可评分成功率（各带 Wilson 区间）与覆盖（未执行、infrastructure、grader_error、missing_evidence），并核对：manifest 的计划等于 tasks × arms × repeats；run 记录可读且无重复/计划外；每条计划内 trial 都有 pass/fail 判决；与原 `report.json` 的计数和各臂通过数一致；给定公开样例时 manifest 与 report 的 sha256 和各臂通过数一致；历史重评分（独立记录）符合预期、无 unknown，且至少有一个重评分样本属于本批次。任一检查失败，命令输出原因并以非零退出；`--out` 只写新文件（已存在则报错），不写入证据目录。输出同时带三条标注：批次存在规格不对称（S/D 与 R 的通过率不得比作能力）、R/R-serial 用固定计划（结论限定为给定计划下的编排执行）、重评分只证明 grader 判决如旧而不证明新版 Agent 不再犯错。

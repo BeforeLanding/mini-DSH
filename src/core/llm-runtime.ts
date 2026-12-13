@@ -77,7 +77,13 @@ export class LlmRuntime {
         return this.#dispatchGuard ? this.#dispatchGuard(request, invoke) : invoke(request)
     }
     async #invoke(adapter: Adapter, input: ChatRequest) {
-        const { dispatchScope: _scope, ...request } = input
+        const { dispatchScope: _scope, dispatchBoundary, ...request } = input
+        if (dispatchBoundary) {
+            request.signal?.throwIfAborted()
+            await dispatchBoundary.prepare()
+            request.signal?.throwIfAborted()
+            dispatchBoundary.entered()
+        }
         const response = await adapter.chat(request)
         const calls = response?.toolCalls ?? []
         if (!isRecord(response) || (response.content !== undefined && typeof response.content !== 'string') ||

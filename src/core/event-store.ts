@@ -164,6 +164,7 @@ export function createLogRecordParser(sessionId: string): (line: string) => Sess
   const ids = new Set<string>()
   const runs = new Map<string, { taskId: string; ended: boolean }>()
   const requests = new Set<string>(), usages = new Set<string>(), ends = new Set<string>(), errorIds = new Set<string>()
+  const trackedDispatches = new Set<string>(), dispatches = new Set<string>()
   const requestScopes = new Map<string, string>()
   const retryTargets = new Map<string, string>()
   const changes = new Map<string, { taskId: string; runId: string; planned: boolean }>(), results = new Set<string>()
@@ -286,11 +287,20 @@ export function createLogRecordParser(sessionId: string): (line: string) => Sess
     if (parsed.type === 'model/start') {
       if (requests.has(parsed.data.requestId) || (retryTargets.has(parsed.data.requestId) && retryTargets.get(parsed.data.requestId) !== parsed.runId)) throw new Error('duplicate or cross-run model request')
       requests.add(parsed.data.requestId)
+      if (parsed.data.tracksDispatch) trackedDispatches.add(parsed.data.requestId)
       if (parsed.runId) requestScopes.set(parsed.data.requestId, parsed.runId)
+    }
+    if (parsed.type === 'model/dispatch') {
+      const { requestId } = parsed.data
+      if (!trackedDispatches.has(requestId) || dispatches.has(requestId) || ends.has(requestId) || requestScopes.get(requestId) !== parsed.runId)
+        throw new Error('invalid model dispatch boundary')
+      dispatches.add(requestId)
     }
     if (parsed.type === 'model/usage' || parsed.type === 'model/end' || parsed.type === 'model/fragment' || parsed.type === 'model/rejected') {
       const requestId = parsed.data.requestId
       if (!requests.has(requestId)) throw new Error('missing model request start')
+      if (trackedDispatches.has(requestId) && !dispatches.has(requestId) && parsed.type !== 'model/rejected')
+        throw new Error('model result without dispatch boundary')
       if (parsed.type === 'model/usage') { if (usages.has(requestId) || ends.has(requestId)) throw new Error('duplicate or terminal model usage'); usages.add(requestId) }
       if (parsed.type === 'model/end') { if (ends.has(requestId)) throw new Error('duplicate model end'); ends.add(requestId) }
       if (parsed.type === 'model/fragment' && ends.has(requestId)) throw new Error('fragment after model end')

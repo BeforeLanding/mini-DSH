@@ -1,6 +1,6 @@
 {
   "name": "@beforelanding/mini-dsh",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "A minimal, reproducible coding-agent harness with event sourcing, context budgets, and offline evidence.",
@@ -48,6 +48,7 @@
     "eval:factor-precheck": "pnpm build && node dist/scripts/eval-factor-precheck.js",
     "demo:fix": "pnpm build && node dist/scripts/demo-fix.js",
     "demo:resume": "pnpm build && node dist/scripts/demo-resume.js",
+    "trace:demo": "pnpm build && node dist/scripts/demo-portfolio.js",
     "demo:unknown": "pnpm build && node dist/scripts/demo-unknown.js",
     "demo:compact": "pnpm build && node dist/scripts/demo-compact.js",
     "demo:team": "pnpm build && node dist/scripts/demo-team.js",

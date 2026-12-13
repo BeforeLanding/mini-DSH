@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "Matplotlib 24570 · Public tests passed at the wrong fix layer",
+  "source": "historical-derived",
+  "integrity": {
+    "complete": false,
+    "warning": "Selected milestones from a prior real-model run. Sequence numbers are display order. Known original sequence numbers are listed as sourceSeq."
+  },
+  "metrics": {
+    "model": "deepseek/deepseek-flash",
+    "status": "completed",
+    "requests": 32,
+    "tools": 37,
+    "providerTokens": 348663,
+    "inputTokens": 328912,
+    "outputTokens": 19751,
+    "cacheReadTokens": 252416,
+    "compactions": 2,
+    "elapsedMs": 155834,
+    "stopReason": "completed"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "runId": "full",
+      "type": "run/start",
+      "label": "Full harness · Matplotlib 24570",
+      "fields": { "instance": "matplotlib__matplotlib-24570", "arm": "full", "configuration": "swe-full" }
+    },
+    {
+      "seq": 2,
+      "runId": "full",
+      "type": "file/change",
+      "label": "Patch adjusted the HPacker call site",
+      "detail": "This edit matched the retained final file. A second caller still depended on the unchanged shared helper.",
+      "fields": { "sourceSeq": 417, "providerTokens": 213081, "postHocFinalContentMatch": true }
+    },
+    {
+      "seq": 3,
+      "runId": "full",
+      "type": "verification/result",
+      "label": "First existing offsetbox check reported green",
+      "detail": "The same existing test set reported 271 passed and 1 skipped in each of two checks.",
+      "status": "passed",
+      "fields": { "sourceSeq": 442, "reportedPassed": 271, "reportedSkipped": 1 }
+    },
+    {
+      "seq": 4,
+      "runId": "full",
+      "type": "run/finish",
+      "label": "Model run completed",
+      "status": "completed",
+      "fields": { "inputTokens": 328912, "outputTokens": 19751 }
+    },
+    {
+      "seq": 5,
+      "runId": "full",
+      "type": "evidence/score",
+      "label": "Official evaluation failed",
+      "detail": "The full arm's local call-site change left a shared behavior gap. The independently scored minimal and baseline submissions passed with shared-helper changes.",
+      "status": "failed",
+      "fields": { "artifact": "workspace-export", "officialResolved": false }
+    }
+  ]
+}

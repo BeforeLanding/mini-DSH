@@ -9,6 +9,7 @@ import { orchestrate, resumeOrchestrate } from '../src/orchestration/orchestrato
 import { crashAt, SimulatedCrash } from '../src/orchestration/faults.js'
 import { formatOrchestration, inspectDecision, loadOrchestration } from '../src/orchestration/inspect.js'
 import type { PlanInput } from '../src/orchestration/contracts.js'
+import { diagnoseOrchestration } from './orchestration-diagnostics.js'
 
 const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110, source: 'provider' as const, uncertain: false }
 let nextCall = 0
@@ -139,6 +140,7 @@ async function crashDuringSecondPick(t: import('node:test').TestContext) {
     faults: { checkpoint(point) { if (point === 'after-cherry-pick' && ++picks === 2) throw new SimulatedCrash(point) } },
   })
   const { state } = await loadOrchestration(crashed.directory)
+  if (state.integration?.status !== 'started') await diagnoseOrchestration(t, crashed.directory)
   assert.equal(state.integration?.status, 'started')
   assert.equal(state.integration.applied.length, 1)
   return { repo, calls, crashed, integration: state.integration, options: { ...resumeOptions(baseDirectory, adapter), rootId: crashed.rootId } }
@@ -198,6 +200,7 @@ test('a planned attempt is started in place after a crash before attempt/started
   assert.equal(state.state.attempts[state.state.attemptOrder[0]!]?.status, 'planned')
   assert.equal(inspectDecision(state.state)?.startedAttempts, 0)
   const resumed = await resumeOrchestrate({ ...resumeOptions(baseDirectory, scripted(calls)), rootId: crashed.rootId })
+  if (resumed.status !== 'completed') await diagnoseOrchestration(t, resumed.directory)
   assert.equal(resumed.status, 'completed', resumed.error)
   state = await loadOrchestration(resumed.directory)
   assert.equal(state.state.attemptOrder.length, 1)
@@ -230,6 +233,51 @@ test('a crash after a verification command re-runs it because no evidence was re
   state = await loadOrchestration(resumed.directory)
   assert.equal(state.state.verifications.length, 1)
   assert.equal(state.state.verifications[0]?.exitCode, 0)
+})
+
+test('resume blocks an integration checkout changed without a new commit', async t => {
+  const { repo, baseDirectory } = await repository(t)
+  const calls = { count: 0 }
+  const adapter = scripted(calls)
+  const crashed = await orchestrate(runOptions(repo, baseDirectory, adapter, single, { faults: crashAt('after-integration-finished') }))
+  const integration = path.join(crashed.directory, 'worktrees', 'integration')
+  await fs.writeFile(path.join(integration, 'src', 'a.txt'), 'changed after commit\n')
+  const resumed = await resumeOrchestrate({ ...resumeOptions(baseDirectory, adapter), rootId: crashed.rootId })
+  assert.equal(resumed.status, 'needs_human', resumed.error)
+  assert.match(resumed.error ?? '', /candidate.*worktree/i)
+  assert.equal(await fs.readFile(path.join(integration, 'src', 'a.txt'), 'utf8'), 'changed after commit\n')
+  assert.equal((await loadOrchestration(resumed.directory)).state.verifications.length, 0)
+})
+
+test('recorded verification is reusable after a crash only if the integration checkout still matches', async t => {
+  for (const drift of ['none', 'file', 'head'] as const) {
+    const { repo, baseDirectory } = await repository(t)
+    const adapter = scripted({ count: 0 })
+    const crashed = await orchestrate(runOptions(repo, baseDirectory, adapter, single, { faults: crashAt('after-verification-recorded') }))
+    const integration = path.join(crashed.directory, 'worktrees', 'integration')
+    const before = await loadOrchestration(crashed.directory)
+    assert.equal(before.state.verifications[0]?.binding, 'checked')
+    assert.equal(before.state.finished, undefined)
+    if (drift === 'file') await fs.writeFile(path.join(integration, 'src', 'a.txt'), 'changed after evidence\n')
+    if (drift === 'head') await git(integration, ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', 'commit', '--allow-empty', '-qm', 'same tree, different head'])
+    const resumed = await resumeOrchestrate({ ...resumeOptions(baseDirectory, adapter), rootId: crashed.rootId, faults: crashAt('before-verification') })
+    assert.equal(resumed.status, drift === 'none' ? 'completed' : 'needs_human', resumed.error)
+    if (drift !== 'none') assert.match(resumed.error ?? '', /candidate worktree/)
+    assert.deepEqual((await loadOrchestration(resumed.directory)).state.verifications, before.state.verifications)
+  }
+})
+
+test('an unbound historical verification remains readable and is replaced as a decision input', async t => {
+  const { repo, baseDirectory } = await repository(t)
+  const adapter = scripted({ count: 0 })
+  const crashed = await orchestrate(runOptions(repo, baseDirectory, adapter, single, { faults: crashAt('after-verification-recorded') }))
+  const { logPath, events } = await loadOrchestration(crashed.directory)
+  const legacy = events.map(event => event.type === 'verification/finished' ? { ...event, data: { ...event.data, exitCode: 1, binding: undefined } } : event)
+  await fs.writeFile(logPath, legacy.map(event => JSON.stringify(event) + '\n').join(''))
+  const resumed = await resumeOrchestrate({ ...resumeOptions(baseDirectory, adapter), rootId: crashed.rootId })
+  assert.equal(resumed.status, 'completed', resumed.error)
+  const after = await loadOrchestration(resumed.directory)
+  assert.deepEqual(after.state.verifications.map(item => item.binding), [undefined, 'checked'])
 })
 
 test('an in-flight provider call becomes unknown usage and an interrupted sibling needs a human decision', async t => {

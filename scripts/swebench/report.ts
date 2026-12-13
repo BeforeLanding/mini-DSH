@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pairedFourCell, summarizeEpisodes } from './protocol.js'
+import type { EpisodePatchArtifacts } from './patch-artifacts.js'
 import type { EpisodeRecord, SwebenchRunManifest } from './protocol.js'
 import { summarizeTrials, sweTrials } from '../eval-trials.js'
 
@@ -11,7 +12,8 @@ export interface SwebenchEpisodeResult extends EpisodeRecord {
   emptyPatch: boolean
   sessionId?: string
   eventsPath?: string
-  patchPath: string
+  patchPath?: string
+  patchArtifacts?: EpisodePatchArtifacts
   error?: string
 }
 
@@ -114,7 +116,8 @@ export function buildReport(manifest: SwebenchRunManifest, split: 'development' 
     paired,
     failureTraces,
     evidence: records.map(record => ({ armId: record.armId, instanceId: record.instanceId, status: record.status,
-      events: record.eventsPath, patch: record.patchPath, sessionId: record.sessionId, costUsd: record.costUsd, usageUnknown: record.usageUnknown })),
+      events: record.eventsPath, patch: record.patchPath, patchArtifacts: record.patchArtifacts, sessionId: record.sessionId,
+      costUsd: record.costUsd, usageUnknown: record.usageUnknown })),
     caveat: 'Synthetic or mock runs in this file are mechanism evidence only, not a model capability score.',
   }
 }

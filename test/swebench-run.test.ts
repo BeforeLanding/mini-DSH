@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -12,13 +13,13 @@ import { runSwebenchBatch } from '../scripts/swebench/run.js'
 const nowUsage = { inputTokens: 1_000, outputTokens: 500, totalTokens: 1_500, source: 'provider' as const, uncertain: false, cacheReadTokens: 0 }
 const prices: PriceSnapshot = { currency: 'USD', inputUsdPerMillion: 1, cachedInputUsdPerMillion: 0.5, outputUsdPerMillion: 2, capturedAt: '2026-10-20', source: 'test snapshot' }
 
-function scripted(options: { solve: boolean; usage?: boolean; throwOnFirst?: boolean }): { adapter: HarnessAdapter; calls: () => number } {
+function scripted(options: { solve: boolean; usage?: boolean; throwOnFirst?: boolean; keepWorking?: boolean }): { adapter: HarnessAdapter; calls: () => number } {
   let step = 0
   const adapter: HarnessAdapter = { provider: 'scripted', model: 'agent', capabilities: { agent: { contextWindowTokens: 1_000_000 } }, chat: async () => {
     step++
     if (options.throwOnFirst) throw new Error('simulated provider outage')
     const usage = options.usage === false ? undefined : nowUsage
-    if (options.solve && step === 1) return { toolCalls: [{ id: randomUUID(), name: 'write_file', arguments: { path: 'input.txt', content: 'fixed\n' } }], usage }
+    if (options.solve && (step === 1 || options.keepWorking)) return { toolCalls: [{ id: randomUUID(), name: 'write_file', arguments: { path: 'input.txt', content: 'fixed\n' } }], usage }
     return { content: 'done', usage }
   } }
   return { adapter, calls: () => step }
@@ -101,6 +102,9 @@ test('the offline runner executes createHarness episodes, saves evidence, scores
       assert.ok(episode.events)
       assert.equal(await fs.stat(path.join(directory, 'evidence', episode.events!)).then(stat => stat.isFile()), true)
       assert.match(await fs.readFile(path.join(directory, 'evidence', episode.patch!), 'utf8'), /input\.txt/)
+      const workspace = path.join(path.dirname(path.join(directory, 'evidence', episode.patch!)), 'workspace')
+      assert.equal(execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: workspace, encoding: 'utf8' }), '',
+        'collecting a workspace patch must not stage the agent edits in the real index')
     }
     const baselineEmpty = report.evidence.find(record => record.armId === 'baseline' && record.instanceId === 'demo__fix-2')!
     assert.equal(await fs.readFile(path.join(directory, 'evidence', baselineEmpty.patch!), 'utf8'), '')
@@ -130,6 +134,48 @@ test('an infrastructure failure stops the batch and leaves unexecuted episodes e
     assert.equal(report.perArm.reduce((total, arm) => total + arm.unexecuted, 0), report.plannedEpisodes - 1)
     assert.equal(report.failureTraces[0]?.kind, 'provider-or-infrastructure')
   } finally { await fs.rm(directory, { recursive: true, force: true }) }
+})
+
+test('a request budget stop can still produce a valid workspace snapshot without a native submission', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'swe-patch-budget-'))
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const { root, instances } = await fixtures(directory, ['demo__fix-1'])
+  const datasetPath = await writeDataset(directory, instances)
+  const manifest = manifestFor(instances)
+  manifest.caps.perTask.maxModelRequests = 2
+  const report = await runSwebenchBatch({ manifest: validateRunManifest(manifest), manifestPath: path.join(directory, 'input.json'),
+    datasetPath, evidenceRoot: path.join(directory, 'evidence'), split: 'formal', backend: 'fixture',
+    scoring: 'mock', batchId: 'budget', fixtureRoot: root, adapterFor: () => scripted({ solve: true, keepWorking: true }).adapter,
+    scoreMock: async (_instance, workspace) => (await fs.readFile(path.join(workspace, 'input.txt'), 'utf8')).trim() === 'fixed' })
+  assert.equal(report.scoring.resolved, 2)
+  assert.equal(report.evidence.length, 2)
+  for (const episode of report.evidence) {
+    assert.equal(episode.status, 'budget')
+    assert.deepEqual(episode.patchArtifacts?.nativeSubmission, { status: 'absent' })
+    assert.equal(episode.patchArtifacts?.workspaceSnapshot.status, 'present')
+  }
+})
+
+test('the grader counts an unavailable workspace snapshot as unknown, not as an empty patch', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'swe-patch-missing-'))
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const { root, instances } = await fixtures(directory, ['demo__fix-1'])
+  const datasetPath = await writeDataset(directory, instances)
+  const evidenceRoot = path.join(directory, 'evidence')
+  let existingArtifact: string | undefined
+  const report = await runSwebenchBatch({ manifest: validateRunManifest(manifestFor(instances)), manifestPath: path.join(directory, 'input.json'),
+    datasetPath, evidenceRoot, split: 'formal', backend: 'fixture', scoring: 'mock', batchId: 'missing', fixtureRoot: root,
+    adapterFor: async (arm, instance) => {
+      existingArtifact = path.join(evidenceRoot, 'episodes', instance.instance_id, arm.id, 'patch.diff')
+      await fs.writeFile(existingArtifact, 'existing evidence')
+      return scripted({ solve: false }).adapter
+    },
+    scoreMock: async () => assert.fail('an unavailable snapshot must not be scored') })
+  assert.equal(report.executedEpisodes, 1)
+  assert.equal(report.scoring.empty, 0)
+  assert.equal(report.scoring.error, 1)
+  assert.deepEqual(report.evidence[0]?.patchArtifacts?.workspaceSnapshot, { status: 'unavailable', reason: 'export-failed' })
+  assert.equal(await fs.readFile(existingArtifact!, 'utf8'), 'existing evidence')
 })
 
 test('unknown provider usage is never zero-filled and stops a priced batch', async () => {

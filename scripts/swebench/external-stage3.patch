@@ -1,0 +1,501 @@
+diff --git a/scripts/swebench/external-run.ts b/scripts/swebench/external-run.ts
+--- a/scripts/swebench/external-run.ts
++++ b/scripts/swebench/external-run.ts
+@@ -1,4 +1,4 @@
+-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
++import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process'
+ import fs from 'node:fs/promises'
+ import os from 'node:os'
+ import path from 'node:path'
+@@ -15,12 +15,16 @@
+ import { removeContainersByLabel } from './workspace.js'
+ import { fingerprintBaseline } from './external-fingerprint.js'
+ import type { CommandEnvironment } from './command-environment.js'
++import { collectEpisodePatchArtifacts } from './patch-artifacts.js'
++import type { EpisodePatchArtifacts } from './patch-artifacts.js'
+
+ export interface ExternalEpisodeRequest {
+   arm: SwebenchArm
+   instance: SwebenchInstance
+   image: string
+   workspace: string
++  patchBase: string
++  patchExclusions?: readonly string[]
+   episodeDirectory: string
+   batchId: string
+   index: number
+@@ -65,6 +69,22 @@
+   removedContainerIds: string[]
+   leftoverContainerIds: string[]
+   secretLeak: boolean
++  snapshotDirectory?: string
++  patchArtifacts?: EpisodePatchArtifacts
++  nativeReading?: 'missing' | 'null' | 'invalid' | 'read' | 'blocked'
++  terminationReason?: 'wall_clock' | 'cost' | 'tool_calls' | 'requests' | 'token_budget' | 'cancelled' | null
++  timings?: {
++    firstBudgetCrossingMs: null
++    watchdogObservedMs: number | null
++    terminationRequestedMs: number | null
++    processClosedMs: number
++    containerCleanupFinishedMs: number
++    producersConfirmedStoppedMs: number | null
++    nativeReadMs: number | null
++    snapshotReadStartedMs: number | null
++    snapshotReadFinishedMs: number | null
++    workspaceReleaseMs: null
++  }
+ }
+
+ export interface ExternalEpisodeOutcome {
+@@ -85,7 +105,7 @@
+ }
+
+ export interface ExternalDependencies {
+-  spawn?: typeof spawn
++  spawn?: (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
+   prepareDataset?: (input: { python: string; directory: string; row: Record<string, string> }) => Promise<{ file: string; sha256: string }>
+   probeDataset?: (input: { python: string; directory: string; instanceId: string }) => Promise<void>
+   containerIds?: (label: string) => string[]
+@@ -123,6 +143,12 @@
+
+ function redactKnownSecrets(text: string, secrets: readonly string[]): string {
+   return redactSecrets(text, secrets)
++}
++
++function processGroupStopped(child: ChildProcess): boolean {
++  if (child.pid === undefined) return true
++  try { process.kill(-child.pid, 0); return false }
++  catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' }
+ }
+
+ export async function runExternalEpisode(request: ExternalEpisodeRequest, dependencies: ExternalDependencies = {}): Promise<ExternalEpisodeOutcome> {
+@@ -184,7 +210,14 @@
+   const stdout = await fs.open(stdoutPath, 'a')
+   const stderr = await fs.open(stderrPath, 'a')
+   const started = now()
++  const elapsed = () => Math.max(0, now() - started)
+   let killedBy: 'wall_clock' | 'cost' | 'tool_calls' | 'requests' | 'token_budget' | 'cancelled' | null = null
++  let watchdogObservedMs: number | null = null
++  let terminationRequestedMs: number | null = null
++  let processClosed = false
++  let processClosedMs: number | undefined
++  let spawnFailed = false
++  let forceTimer: ReturnType<typeof setTimeout> | undefined
+   let child: ChildProcess
+   try {
+     child = spawnChild(argv[0]!, argv.slice(1), { cwd: externalDirectory, env, detached: process.platform !== 'win32', stdio: ['ignore', stdout.fd, stderr.fd] })
+@@ -192,39 +225,44 @@
+     await stdout.close(); await stderr.close(); await fs.rm(home, { recursive: true, force: true })
+     throw error
+   }
+-  const close = new Promise<{ code: number | null; signal: string | null }>((resolve, reject) => {
+-    child.once('error', reject)
+-    child.once('close', (code, signal) => resolve({ code, signal }))
++  const close = new Promise<{ code: number | null; signal: string | null }>(resolve => {
++    child.once('error', () => { spawnFailed = true })
++    child.once('close', (code, signal) => { processClosed = true; processClosedMs = elapsed(); resolve({ code, signal }) })
+   })
+-  const killOnce = (reason: NonNullable<typeof killedBy>) => {
+-    if (killedBy) return
++  const killOnce = (reason: NonNullable<typeof killedBy>, observed: boolean) => {
++    if (killedBy || processClosed) return
+     killedBy = reason
++    if (observed) watchdogObservedMs = elapsed()
++    terminationRequestedMs = elapsed()
+     kill(child, 'SIGTERM')
+-    setTimeout(() => { if (child.exitCode === null && !child.killed) kill(child, 'SIGKILL') }, 5_000).unref()
++    // child.killed means a signal was sent, not that the producer exited.
++    forceTimer = setTimeout(() => { if (!processClosed) kill(child, 'SIGKILL') }, 5_000)
++    forceTimer.unref()
+   }
+   const watchdog = setInterval(async () => {
+     if (killedBy) return
+     const elapsed = now() - started
+-    if (elapsed >= request.caps.wallClockMs) { killOnce('wall_clock'); return }
++    if (elapsed >= request.caps.wallClockMs) { killOnce('wall_clock', true); return }
+     const text = await readBounded(liveTrajectory, 8 * 1024 * 1024)
+     if (!text) return
+     try {
+       const reading = readExternalUsage(JSON.parse(text))
+       const exhausted = externalBudgetExceeded(reading, request.caps, request.prices)
+-      if (exhausted) killOnce(exhausted)
++      if (exhausted) killOnce(exhausted, true)
+     } catch { /* a partially written live trajectory is expected */ }
+   }, 2_000)
+-  const hardTimer = setTimeout(() => killOnce('wall_clock'), request.timeoutMs ?? (request.caps.wallClockMs + 120_000))
++  const hardTimer = setTimeout(() => killOnce('wall_clock', false), request.timeoutMs ?? (request.caps.wallClockMs + 120_000))
+   let closed: { code: number | null; signal: string | null }
+   try {
+     closed = await close
+   } finally {
+     clearInterval(watchdog)
+     clearTimeout(hardTimer)
++    clearTimeout(forceTimer)
+     await stdout.close()
+     await stderr.close()
+   }
+-  const durationMs = Math.max(0, now() - started)
++  const durationMs = processClosedMs ?? elapsed()
+
+   // Inspect the labeled containers before removing them: the provider key must
+   // never appear in a container environment.
+@@ -233,6 +271,7 @@
+   let secretLeak = false
+   let removedContainerIds: string[] = []
+   let leftoverContainerIds: string[] = []
++  let containerCleanupConfirmed = false
+   try {
+     containerIdsFound = containerIds(`mini-dsh.external.episode=${labels.episode}`)
+     for (const id of containerIdsFound) {
+@@ -243,9 +282,13 @@
+     const removed = removeByLabel(`mini-dsh.external.episode=${labels.episode}`)
+     removedContainerIds = removed.removed
+     leftoverContainerIds = removed.remaining
++    containerCleanupConfirmed = leftoverContainerIds.length === 0
+   } catch {
+     leftoverContainerIds = containerIdsFound
+   }
++  const containerCleanupFinishedMs = elapsed()
++  const writersStopped = containerCleanupConfirmed && processGroupStopped(child)
++  const producersConfirmedStoppedMs = writersStopped ? elapsed() : null
+   await fs.rm(home, { recursive: true, force: true })
+
+   const trajectoryReading = await readExternalTrajectory(outputDirectory, request.instance.instance_id)
+@@ -253,7 +296,8 @@
+     ? await (async () => { const text = await readBounded(liveTrajectory, 16 * 1024 * 1024); if (!text) return undefined; try { return JSON.parse(text) } catch { return undefined } })()
+     : undefined
+   const trajectory = trajectoryReading.trajectory ?? liveReading
+-  const prediction = await readExternalPrediction(outputDirectory, request.instance.instance_id)
++  const prediction = writersStopped ? await readExternalPrediction(outputDirectory, request.instance.instance_id) : undefined
++  const nativeReadMs = prediction ? elapsed() : null
+   const miniExitStatus = externalExitStatus(trajectory)
+   const usageReading = trajectory === undefined
+     ? { usage: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, modelRequests: 0, toolCalls: 0, miniApiCalls: null, reportedCostUsd: null, unknown: true, reasons: [trajectoryReading.reasons[0] ?? 'no trajectory'] } as ExternalUsageReading
+@@ -262,12 +306,12 @@
+   let status = classifyExternalStatus({ miniExitStatus, exitCode: closed.code, timedOut: killedBy === 'wall_clock', killedBy: killedBy === 'wall_clock' ? null : killedBy })
+   if (killedBy === 'wall_clock') status = 'timeout'
+   if (killedBy === 'cancelled') status = 'cancelled'
+-  const reasons: string[] = [...trajectoryReading.reasons, ...prediction.reasons, ...usageReading.reasons]
++  const reasons: string[] = [...trajectoryReading.reasons, ...(prediction?.reasons ?? []), ...usageReading.reasons]
++  if (spawnFailed) { status = 'infrastructure'; reasons.push('external producer failed to start') }
+   if (trajectory === undefined) status = 'infrastructure'
+-  if (miniExitStatus === 'Submitted' && prediction.prediction === undefined) status = 'infrastructure'
++  if (miniExitStatus === 'Submitted' && prediction?.prediction === undefined) status = 'infrastructure'
+   if (secretLeak) { status = 'infrastructure'; reasons.push('provider credential found in container environment') }
+-  if (leftoverContainerIds.length) { status = 'infrastructure'; reasons.push('external container cleanup left containers behind') }
+-  const patch = prediction.prediction?.model_patch ?? ''
++  if (!writersStopped) { status = 'infrastructure'; reasons.push('external workspace producers could not be confirmed stopped') }
+   if (usageReading.inputTokens + usageReading.outputTokens > request.caps.maxTotalTokens && status === 'completed') {
+     status = 'budget'
+     reasons.push(`provider usage ${usageReading.inputTokens + usageReading.outputTokens} tokens exceeded the shared per-task cap ${request.caps.maxTotalTokens}`)
+@@ -280,7 +324,8 @@
+   // Redact the key from every text artifact. Read the full file so a leak
+   // beyond the bounded preview is not left behind.
+   const logPath = path.join(outputDirectory, 'minisweagent.log')
+-  for (const file of [stdoutPath, stderrPath, prediction.path, trajectoryReading.path, logPath]) {
++  for (const file of [stdoutPath, stderrPath, path.join(outputDirectory, 'preds.json'), trajectoryReading.path, logPath]) {
++    if (!file) continue
+     const text = await fs.readFile(file, 'utf8').catch(() => '')
+     if (!text || !containsSecret(text, secrets)) continue
+     await fs.writeFile(file, redactKnownSecrets(text, secrets), 'utf8')
+@@ -289,20 +334,34 @@
+     reasons.push(`provider credential found in ${path.basename(file)}; artifact redacted`)
+   }
+   const logExists = await fs.stat(logPath).then(stat => stat.isFile()).catch(() => false)
++  const nativePatch = !secretLeak ? prediction?.nativePatch : undefined
++  const snapshotDirectory = path.join(externalDirectory, 'dual-patch')
++  await fs.mkdir(snapshotDirectory, { recursive: false })
++  const snapshotReadStartedMs = writersStopped && !secretLeak ? elapsed() : null
++  const patchArtifacts = !secretLeak ? await collectEpisodePatchArtifacts({
++    workspace: request.workspace, patchBase: request.patchBase, episodeDirectory: snapshotDirectory,
++    nativePatch, writersStopped, excludedPaths: request.patchExclusions,
++  }) : undefined
++  const snapshotReadFinishedMs = snapshotReadStartedMs === null ? null : elapsed()
+
+   const evidence: ExternalEpisodeEvidence = {
+     command: argv, datasetPath: dataset.file, datasetSha256: dataset.sha256, configPath, configSha256: written.sha256,
+     upstreamConfigPath: request.upstreamConfigPath, upstreamConfigSha256: request.upstreamConfigSha256,
+     stdoutPath, stderrPath, ...(trajectoryReading.trajectory !== undefined ? { trajectoryPath: trajectoryReading.path } : {}),
+-    ...(prediction.prediction !== undefined ? { predictionPath: prediction.path } : {}),
++    ...(prediction?.prediction !== undefined ? { predictionPath: prediction.path } : {}),
+     ...(logExists ? { logPath } : {}), resultPath,
+     exitCode: closed.code, signal: closed.signal, durationMs, maxTotalTokens: request.caps.maxTotalTokens,
+     miniExitStatus, miniApiCalls: usageReading.miniApiCalls,
+     miniReportedCostUsd: usageReading.reportedCostUsd, actions: usageReading.toolCalls, usageReasons: usageReading.reasons,
+     containerIds: containerIdsFound, containerEnvNames, removedContainerIds, leftoverContainerIds, secretLeak,
++    snapshotDirectory, ...(patchArtifacts ? { patchArtifacts } : {}),
++    nativeReading: !writersStopped || secretLeak ? 'blocked' : prediction?.nativeReading ?? 'invalid', terminationReason: killedBy,
++    timings: { firstBudgetCrossingMs: null, watchdogObservedMs, terminationRequestedMs,
++      processClosedMs: durationMs, containerCleanupFinishedMs, producersConfirmedStoppedMs, nativeReadMs,
++      snapshotReadStartedMs, snapshotReadFinishedMs, workspaceReleaseMs: null },
+   }
+   const outcome: ExternalEpisodeOutcome = {
+-    status, patch, ...(reasons.length ? { error: reasons.slice(0, 12).join('; ') } : {}),
++    status, patch: nativePatch ?? '', ...(reasons.length ? { error: reasons.slice(0, 12).join('; ') } : {}),
+     ...(usageCost.costUsd === undefined ? {} : { costUsd: usageCost.costUsd }),
+     usageUnknown: usageCost.unknown,
+     counters: {
+diff --git a/scripts/swebench/external.ts b/scripts/swebench/external.ts
+--- a/scripts/swebench/external.ts
++++ b/scripts/swebench/external.ts
+@@ -44,6 +44,8 @@
+
+ export interface ExternalPredictionReading {
+   prediction?: SwebenchPrediction
++  nativePatch?: string
++  nativeReading: 'missing' | 'null' | 'invalid' | 'read'
+   path: string
+   sha256?: string
+   reasons: string[]
+@@ -272,21 +274,23 @@
+   try {
+     parsed = JSON.parse(await fs.readFile(file, 'utf8'))
+   } catch (error) {
+-    return { path: file, reasons: [`cannot read preds.json: ${error instanceof Error ? error.message : String(error)}`] }
++    return { path: file, nativeReading: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'invalid',
++      reasons: [`cannot read preds.json: ${error instanceof Error ? error.message : String(error)}`] }
+   }
+   const root = record(parsed)
+-  if (!root) return { path: file, reasons: ['preds.json is not an object'] }
++  if (!root) return { path: file, nativeReading: 'invalid', reasons: ['preds.json is not an object'] }
+   const entry = record(root[instanceId])
+-  if (!entry) return { path: file, reasons: [`preds.json has no entry for ${instanceId}`] }
+-  if (entry.instance_id !== instanceId) reasons.push('preds.json entry instance_id does not match its key')
++  if (!entry) return { path: file, nativeReading: Object.hasOwn(root, instanceId) ? 'invalid' : 'missing', reasons: [`preds.json has no entry for ${instanceId}`] }
++  if (entry.instance_id !== instanceId) return { path: file, nativeReading: 'invalid', reasons: ['preds.json entry instance_id does not match its key'] }
+   const modelPatch = entry.model_patch
+-  if (modelPatch !== null && typeof modelPatch !== 'string') return { path: file, reasons: ['preds.json model_patch is not a string or null'] }
++  if (modelPatch !== null && typeof modelPatch !== 'string') return { path: file, nativeReading: 'invalid', reasons: ['preds.json model_patch is not a string or null'] }
+   const prediction: SwebenchPrediction = {
+     instance_id: instanceId,
+     model_name_or_path: typeof entry.model_name_or_path === 'string' ? entry.model_name_or_path : 'mini-swe-agent',
+     model_patch: typeof modelPatch === 'string' ? modelPatch : '',
+   }
+-  return { prediction, path: file, sha256: await sha256File(file), reasons }
++  return { prediction, path: file, sha256: await sha256File(file), reasons,
++    ...(typeof modelPatch === 'string' ? { nativePatch: modelPatch, nativeReading: 'read' } : { nativeReading: 'null' }) }
+ }
+
+ export async function readExternalTrajectory(outputDirectory: string, instanceId: string): Promise<{ path: string; trajectory?: unknown; sha256?: string; reasons: string[] }> {
+diff --git a/scripts/swebench/external-probe.ts b/scripts/swebench/external-probe.ts
+--- a/scripts/swebench/external-probe.ts
++++ b/scripts/swebench/external-probe.ts
+@@ -44,7 +44,7 @@
+     : 'echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT'
+   const cap = split === 'development' ? manifest.caps.developmentPerTask : manifest.caps.perTask
+   const outcome = await runExternalEpisode({
+-    arm, instance, image, workspace, episodeDirectory, batchId: 'external-probe', index: 0,
++    arm, instance, image, workspace, patchBase: exported.patchBase, episodeDirectory, batchId: 'external-probe', index: 0,
+     caps: { maxCostUsd: cap.maxCostUsd, maxModelRequests: cap.maxModelRequests, maxToolCalls: cap.maxToolCalls,
+       wallClockMs: cap.wallClockMs, maxOutputTokens: cap.maxOutputTokens,
+       maxTotalTokens: manifest.prices ? tokenCapFromUsd(cap.maxCostUsd, manifest.prices) : Number.MAX_SAFE_INTEGER },
+@@ -60,6 +60,8 @@
+     baselineVersion: preflight.version, upstreamConfigSha256: preflight.upstreamConfigSha256, installSha256: preflight.installSha256,
+     imageHead: exported.imageHead, patchBase: exported.patchBase, environmentCommit: exported.environmentCommit,
+     status: outcome.status, emptyPatch: outcome.patch === '', submittedPatch: outcome.patch,
++    snapshot: { directory: outcome.external.snapshotDirectory, artifacts: outcome.external.patchArtifacts,
++      timings: outcome.external.timings, nativeReading: outcome.external.nativeReading },
+     miniExitStatus: outcome.external.miniExitStatus, containerIds: outcome.external.containerIds,
+     containerEnvNames: outcome.external.containerEnvNames, leftoverContainerIds: outcome.external.leftoverContainerIds,
+     secretLeak: outcome.external.secretLeak, usageUnknown: outcome.usageUnknown, usageReasons: outcome.external.usageReasons,
+diff --git a/scripts/swebench/run.ts b/scripts/swebench/run.ts
+--- a/scripts/swebench/run.ts
++++ b/scripts/swebench/run.ts
+@@ -57,7 +57,7 @@
+
+ function relativeExternalEvidence(evidence: Record<string, unknown>, root: string): Record<string, unknown> {
+   const result = { ...evidence }
+-  for (const key of ['datasetPath', 'configPath', 'stdoutPath', 'stderrPath', 'trajectoryPath', 'predictionPath', 'logPath', 'resultPath']) {
++  for (const key of ['datasetPath', 'configPath', 'stdoutPath', 'stderrPath', 'trajectoryPath', 'predictionPath', 'logPath', 'resultPath', 'snapshotDirectory']) {
+     const value = result[key]
+     if (typeof value === 'string') result[key] = path.relative(root, value)
+   }
+@@ -240,16 +240,18 @@
+         }
+         if (arm.system === 'external') {
+           let exportEvidence: Record<string, unknown> | undefined
++          let patchBase: string
+           if (options.backend === 'fixture') {
+-            await prepareFixtureWorkspace(path.join(options.fixtureRoot!, entry.instanceId), workspace)
++            patchBase = await prepareFixtureWorkspace(path.join(options.fixtureRoot!, entry.instanceId), workspace)
+           } else {
+             const exported = await exportDockerWorkspace({ image: manifest.environment.imageDigests![entry.instanceId]!, baseCommit: instance.base_commit,
+               target: workspace, exportName: `mini-dsh-export-${sanitizeName(options.batchId)}-${index}` })
+             exportEvidence = exported.evidence
++            patchBase = exported.patchBase
+           }
+           const request: ExternalEpisodeRequest = {
+             arm, instance, image: manifest.environment.imageDigests?.[entry.instanceId] ?? '',
+-            workspace, episodeDirectory, batchId: options.batchId, index,
++            workspace, patchBase, episodeDirectory, batchId: options.batchId, index,
+             caps: { maxCostUsd: perTask.maxCostUsd, maxModelRequests: perTask.maxModelRequests, maxToolCalls: perTask.maxToolCalls,
+               wallClockMs: perTask.wallClockMs, maxOutputTokens: perTask.maxOutputTokens,
+               maxTotalTokens: tokenCapFromUsd(perTask.maxCostUsd, manifest.prices!) },
+diff --git a/test/external-stage3.test.ts b/test/external-stage3.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/external-stage3.test.ts
+@@ -0,0 +1,163 @@
++import assert from 'node:assert/strict'
++import { execFileSync, spawn } from 'node:child_process'
++import fs from 'node:fs/promises'
++import os from 'node:os'
++import path from 'node:path'
++import test from 'node:test'
++import { runExternalEpisode } from '../scripts/swebench/external-run.js'
++import type { ExternalDependencies, ExternalEpisodeRequest, ExternalEpisodeOutcome } from '../scripts/swebench/external-run.js'
++import { readWorkspacePatchForScoring } from '../scripts/swebench/patch-artifacts.js'
++
++const id = 'demo__task-1'
++const key = 'EXTERNAL_STAGE3_FIXTURE_KEY'
++const command = ['{python}', '-m', 'minisweagent.run.benchmarks.swebench', '--subset', '{dataset}', '--split', 'test',
++  '--output', '{output}', '--workers', '1', '--redo-existing', '-c', '{upstream_config}', '-c', '{config}']
++const git = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
++
++async function fixture(t: test.TestContext, python = process.execPath) {
++  const episodeDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'external-stage3-'))
++  t.after(() => fs.rm(episodeDirectory, { recursive: true, force: true }))
++  const workspace = path.join(episodeDirectory, 'workspace')
++  await fs.mkdir(workspace)
++  git(workspace, ['init', '-q'])
++  await fs.writeFile(path.join(workspace, 'source.txt'), 'before\n')
++  await fs.writeFile(path.join(workspace, 'remove.txt'), 'remove\n')
++  git(workspace, ['add', '.'])
++  git(workspace, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base'])
++  const patchBase = git(workspace, ['rev-parse', 'HEAD']).trim()
++  const image = `fixture/image@sha256:${'a'.repeat(64)}`
++  const request: ExternalEpisodeRequest = {
++    arm: { id: 'baseline', system: 'external', model: { provider: 'fixture', name: 'offline' }, external: { command } } as ExternalEpisodeRequest['arm'],
++    instance: { instance_id: id, repo: 'demo/repo', base_commit: patchBase, version: '1', problem_statement: 'Fix the fixture' },
++    image, workspace, patchBase, patchExclusions: ['fixture.log'], episodeDirectory, batchId: 'stage3', index: 0,
++    caps: { maxCostUsd: 1, maxModelRequests: 10, maxToolCalls: 10, wallClockMs: 15_000, maxOutputTokens: 500, maxTotalTokens: 500 },
++    prices: null, python, upstreamConfigPath: path.join(episodeDirectory, 'upstream.yaml'), upstreamConfigSha256: 'b'.repeat(64),
++    model: 'fixture/offline', apiKeyEnv: key,
++  }
++  process.env[key] = 'local-fixture-only-token'
++  t.after(() => { delete process.env[key] })
++  return request
++}
++
++const fakeChild = `
++const fs = require('node:fs'), cp = require('node:child_process'), path = require('node:path')
++const [workspace, mode] = process.argv.slice(1)
++const output = 'output'
++const id = 'demo__task-1'
++const write = (name, value) => fs.writeFileSync(path.join(workspace, name), value)
++if (mode !== 'empty') write('source.txt', mode === 'wrong' ? 'wrong\\n' : 'fixed\\n')
++if (mode === 'different') {
++  fs.renameSync(path.join(workspace, 'remove.txt'), path.join(workspace, 'new.txt'))
++  write('fixture.log', 'ignored\\n')
++}
++const native = mode === 'empty' ? '' : cp.execFileSync('git', ['diff', '--', 'source.txt'], { cwd: workspace, encoding: 'utf8' })
++const stats = { info: { model_stats: { api_calls: 1 }, exit_status: mode === 'watchdog' ? null : 'Submitted' }, messages: [
++  { role: 'assistant', extra: { response: { usage: { prompt_tokens: mode === 'watchdog' ? 600 : 10, completion_tokens: 3, total_tokens: mode === 'watchdog' ? 603 : 13 } } } }
++] }
++fs.writeFileSync(path.join(output, 'live.traj.json'), JSON.stringify(stats))
++if (mode === 'watchdog') setInterval(() => {}, 1000)
++else {
++  fs.mkdirSync(path.join(output, id))
++  fs.writeFileSync(path.join(output, id, id + '.traj.json'), JSON.stringify(stats))
++  fs.writeFileSync(path.join(output, 'preds.json'), JSON.stringify({ [id]: { instance_id: id, model_patch: native } }))
++}
++`
++
++const cleared = { containerIds: () => [], removeByLabel: () => ({ removed: [], remaining: [] }) }
++
++async function runFixture(t: test.TestContext, mode: string, dependencies: ExternalDependencies = {}) {
++  const request = await fixture(t)
++  const result = await runExternalEpisode(request, {
++    ...cleared,
++    prepareDataset: async ({ directory }) => ({ file: directory, sha256: 'c'.repeat(64) }),
++    probeDataset: async () => {},
++    spawn: (_file, _args, options) => spawn(process.execPath, ['-e', fakeChild, request.workspace, mode], options),
++    ...dependencies,
++  })
++  return { request, result }
++}
++
++async function patch(result: ExternalEpisodeOutcome) {
++  const snapshot = result.external.patchArtifacts?.workspaceSnapshot
++  assert.ok(snapshot && snapshot.status !== 'unavailable')
++  return readWorkspacePatchForScoring(path.join(result.external.snapshotDirectory!, snapshot.path), snapshot)
++}
++
++test('the external wrapper observes watchdog, closes child and preserves a missing native submission', { skip: process.platform === 'win32' }, async t => {
++  const { result } = await runFixture(t, 'watchdog')
++  assert.equal(result.status, 'budget')
++  assert.equal(result.external.terminationReason, 'token_budget')
++  assert.equal(result.external.signal, 'SIGTERM')
++  assert.equal(result.external.nativeReading, 'missing')
++  assert.equal(result.external.patchArtifacts?.nativeSubmission.status, 'absent')
++  assert.match(await patch(result), /\+fixed/)
++  const timing = result.external.timings!
++  const order = [timing.watchdogObservedMs, timing.terminationRequestedMs, timing.processClosedMs,
++    timing.containerCleanupFinishedMs, timing.producersConfirmedStoppedMs, timing.nativeReadMs,
++    timing.snapshotReadStartedMs, timing.snapshotReadFinishedMs]
++  assert.ok(order.every(value => value !== null))
++  assert.deepEqual(order, [...order].sort((a, b) => Number(a) - Number(b)))
++  assert.equal(timing.firstBudgetCrossingMs, null)
++  assert.equal(timing.workspaceReleaseMs, null)
++})
++
++test('native bytes and canonical working-tree patch are independently recorded', { skip: process.platform === 'win32' }, async t => {
++  const { result, request } = await runFixture(t, 'different')
++  assert.equal(result.status, 'completed')
++  assert.equal(result.external.nativeReading, 'read')
++  const canonical = await patch(result)
++  assert.match(canonical, /deleted file mode/)
++  assert.match(canonical, /new file mode/)
++  assert.doesNotMatch(canonical, /fixture.log/)
++  assert.notEqual(canonical, result.patch)
++  assert.equal(await fs.readFile(path.join(result.external.snapshotDirectory!, 'native.patch'), 'utf8'), result.patch)
++  assert.equal(git(request.workspace, ['diff', '--cached']), '')
++})
++
++test('the external wrapper distinguishes real empty, equal and wrong candidate bytes', { skip: process.platform === 'win32' }, async t => {
++  for (const [mode, expected] of [['empty', ''], ['normal', '+fixed'], ['wrong', '+wrong']]) {
++    await t.test(mode, async child => {
++      const { result } = await runFixture(child, mode!)
++      assert.equal(result.external.nativeReading, 'read')
++      const canonical = await patch(result)
++      assert.equal(canonical, result.patch)
++      if (!expected) assert.equal(canonical, '')
++      else assert.ok(canonical.includes(expected))
++    })
++  }
++})
++
++test('unconfirmed container cleanup never exports a working-tree patch', { skip: process.platform === 'win32' }, async t => {
++  const { result } = await runFixture(t, 'normal', { removeByLabel() { throw new Error('fixture Docker query failed') } })
++  assert.equal(result.status, 'infrastructure')
++  assert.equal(result.external.timings?.producersConfirmedStoppedMs, null)
++  assert.equal(result.external.nativeReading, 'blocked')
++  assert.deepEqual(result.external.patchArtifacts?.workspaceSnapshot, { status: 'unavailable', reason: 'writers-not-stopped' })
++})
++
++const python = process.env.STAGE3_MINI_SWE_PYTHON
++test('pinned mini-SWE-agent deterministic CLI submits using a local-only fixture', { skip: !python || process.platform === 'win32' }, async t => {
++  const request = await fixture(t, python)
++  const probe = execFileSync(python!, ['-c', "from importlib.metadata import version; print(version('mini-swe-agent'))"], { encoding: 'utf8' }).trim()
++  assert.equal(probe, '2.4.6')
++  const upstream = execFileSync(python!, ['-c',
++    "from pathlib import Path; from importlib.util import find_spec; print(Path(find_spec('minisweagent').origin).parent / 'config' / 'benchmarks' / 'swebench.yaml')"], { encoding: 'utf8' }).trim()
++  request.upstreamConfigPath = upstream
++  request.modelClass = 'deterministic'
++  request.model = 'deterministic'
++  request.modelExtra = { cost_per_call: 0, outputs: [{ role: 'assistant', content: 'fixture',
++    extra: { actions: [{ command: "printf 'fixed\\n' > source.txt; echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT; git diff" }], cost: 0 } }] }
++  const localConfig = path.join(request.episodeDirectory, 'local-only.yaml')
++  await fs.writeFile(localConfig, JSON.stringify({ environment: { environment_class: 'local', cwd: request.workspace },
++    run: { env_startup_command: '' } }))
++  const result = await runExternalEpisode(request, { ...cleared,
++    spawn: (file, args, options) => spawn(file, [...args, '-c', localConfig], options),
++  })
++  if (result.status !== 'completed') {
++    const stderr = await fs.readFile(result.external.stderrPath, 'utf8')
++    throw new Error(`${result.error ?? 'fixture agent failed'}\n${stderr.slice(-3500)}`)
++  }
++  assert.equal(result.external.nativeReading, 'read')
++  assert.match(result.patch, /\+fixed/)
++  assert.equal(await patch(result), result.patch)
++})

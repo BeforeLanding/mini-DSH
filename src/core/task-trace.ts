@@ -28,6 +28,8 @@ export function requestTrace(sessions: Sessions, sessionId: string, offset = 0, 
   const taskId = latest?.type === 'run/start' ? latest.data.state.taskId : null
   const events = taskId ? confirmed.filter(event => event.taskId === taskId) : []
   const starts = events.filter(event => event.type === 'model/start')
+  const projections = events.filter(event => event.type === 'context/projection').reverse()
+  const retryRoots = new Map(events.flatMap(event => event.type === 'model/retry' ? [[event.data.nextRequestId, event.data.rootRequestId] as const] : []))
   const page = starts.slice(offset, offset + maxRequests)
   const sent = new Set(starts.map(start => start.data.requestId))
   const requests = page.map(start => {
@@ -35,8 +37,11 @@ export function requestTrace(sessions: Sessions, sessionId: string, offset = 0, 
     const window = events.filter(event => event.seq > start.seq && event.seq < (next?.seq ?? Number.POSITIVE_INFINITY))
     // 优先按 requestId 归属；旧日志的投影没有该字段，退回到“同一 run 内最近一个投影”，
     // 并如实标注所用方式，使两种来源的结论不会被混为一谈。
-    const linked = events.find(event => event.type === 'context/projection' && event.data.requestId === start.data.requestId)
-    const preceding = [...events].reverse().find(event => event.type === 'context/projection' && event.runId === start.runId && event.seq < start.seq)
+    const rootId = retryRoots.get(start.data.requestId)
+    const linked = start.data.purpose === 'summary' ? undefined : projections.find(event =>
+      event.runId === start.runId && event.seq < start.seq && event.data.requestId === (rootId ?? start.data.requestId))
+    const preceding = start.data.purpose === 'summary' ? undefined : projections.find(event =>
+      event.data.requestId === undefined && event.runId === start.runId && event.seq < start.seq)
     const projection = linked ?? preceding
     const end = window.find(event => event.type === 'model/end' && event.data.requestId === start.data.requestId)
     const rejected = window.find(event => event.type === 'model/rejected' && event.data.requestId === start.data.requestId)
@@ -65,10 +70,11 @@ export function requestTrace(sessions: Sessions, sessionId: string, offset = 0, 
       runId: start.data.runId,
       seq: start.seq,
       at: start.at,
+      purpose: start.data.purpose ?? null,
       ...run,
       estimatedInputTokens: start.data.estimatedInputTokens ?? null,
       projection: projection?.type === 'context/projection' ? projection.data : null,
-      projectionLink: linked ? 'requestId' as const : preceding ? 'positional' as const : null,
+      projectionLink: linked ? (rootId ? 'retryRoot' as const : 'requestId' as const) : preceding ? 'positional' as const : null,
       usage: usage?.type === 'model/usage' ? usage.data.usage : null,
       dispatchStatus: rejected?.type === 'model/rejected' ? 'rejected' as const : end ? 'returned' as const : 'unknown' as const,
       rejectionReason: rejected?.type === 'model/rejected' ? rejected.data.reason : null,

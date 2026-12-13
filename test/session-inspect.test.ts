@@ -19,6 +19,25 @@ async function fixture() {
   return { directory, file, runtime, session, save }
 }
 
+test('inspect separates a durable model plan from an attempt at the dispatch boundary', async t => {
+  const f = await fixture()
+  t.after(() => fs.rm(f.directory, { recursive: true, force: true }))
+  const run = f.runtime.beginRun(f.session.id, {}, 'offline')
+  const scope = { taskId: run.taskId, runId: run.runId, requestId: 'planned' }
+  f.runtime.append(f.session.id, 'model/start', { ...scope, tracksDispatch: true, purpose: 'main' }, run)
+  await f.save()
+  let stats = (await inspectSession(f.file)).requests
+  assert.equal(stats.main, 0)
+  assert.equal(stats.preparedUnsent, 1)
+  assert.equal(stats.missingUsage, 0)
+  f.runtime.append(f.session.id, 'model/dispatch', { requestId: scope.requestId }, run)
+  await f.save()
+  stats = (await inspectSession(f.file)).requests
+  assert.equal(stats.main, 1)
+  assert.equal(stats.preparedUnsent, 0)
+  assert.equal(stats.missingUsage, 1)
+})
+
 test('inspect counts dispatch, summary cache, missing usage, stops and multiple runs without writing', async () => {
   const f = await fixture()
   try {

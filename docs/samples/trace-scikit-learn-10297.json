@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "title": "scikit-learn 10297 · 343,013 tokens after the final-content match",
+  "source": "historical-derived",
+  "integrity": {
+    "complete": false,
+    "warning": "Selected milestones from a prior real-model run. Sequence numbers are display order. Final-content match and official score were added after the run."
+  },
+  "metrics": {
+    "model": "deepseek/deepseek-flash",
+    "status": "budget",
+    "requests": 35,
+    "tools": 35,
+    "providerTokens": 398898,
+    "inputTokens": 370426,
+    "outputTokens": 28472,
+    "cacheReadTokens": 292352,
+    "compactions": 2,
+    "elapsedMs": 195202,
+    "stopReason": "token_budget"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "runId": "full",
+      "type": "run/start",
+      "label": "Full harness · scikit-learn 10297",
+      "fields": { "instance": "scikit-learn__scikit-learn-10297", "arm": "full", "configuration": "swe-full" }
+    },
+    {
+      "seq": 2,
+      "runId": "full",
+      "type": "file/change",
+      "label": "Retrospective match to the final source content",
+      "detail": "The second native edit matched the sole retained source file in the final patch. Later grading labels this patch as passing.",
+      "fields": { "sourceSeq": 90, "providerTokens": 55885, "postHocFinalContentMatch": true }
+    },
+    {
+      "seq": 3,
+      "runId": "full",
+      "type": "verification/result",
+      "label": "Checks reported green through a shell pipeline",
+      "detail": "Two runs printed green summaries. With a truncation pipeline, those results did not establish the underlying process exit. A separate reproduction encountered a label problem.",
+      "status": "unknown",
+      "fields": { "firstSourceSeq": 132, "secondSourceSeq": 143, "directExitProven": false }
+    },
+    {
+      "seq": 4,
+      "runId": "full",
+      "type": "context/review",
+      "label": "Review prompt preceded more exploration",
+      "detail": "The task continued with Git investigation, search and summaries. The later segment had no new structured check report.",
+      "fields": { "sourceSeq": 168, "requestsAfter": 21, "providerTokensAfter": 288379 }
+    },
+    {
+      "seq": 5,
+      "runId": "full",
+      "type": "run/finish",
+      "label": "Token budget stopped the run",
+      "status": "token_budget",
+      "fields": { "requestsAfterFinalContentMatch": 26, "mainRequestsAfter": 24, "summaryRequestsAfter": 2, "toolsAfter": 26, "providerTokensAfter": 343013, "summaryTokensAfter": 45082, "cacheReadTokensAfter": 247040, "inputTokensAfter": 315977 }
+    },
+    {
+      "seq": 6,
+      "runId": "full",
+      "type": "evidence/score",
+      "label": "Official evaluation passed",
+      "detail": "The observed suffix measures historical use. A stop decision at the anchor could not have known the official score or that the file would remain unchanged.",
+      "status": "passed",
+      "fields": { "artifact": "workspace-export", "officialResolved": true }
+    }
+  ]
+}

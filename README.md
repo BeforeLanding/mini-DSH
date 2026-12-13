@@ -2,23 +2,15 @@
 
 [![CI](https://github.com/BeforeLanding/mini-DSH/actions/workflows/ci.yml/badge.svg)](https://github.com/BeforeLanding/mini-DSH/actions/workflows/ci.yml)
 
-mini-DSH 是一个在本地代码仓库中运行的cli coding agent。它用 TypeScript 编写，构建于 [Cordis](https://github.com/cordiverse/cordis) 插件系统之上，内置 DeepSeek 模型适配器。
+mini-DSH 是面向本地代码仓库的 **Coding Agent Harness**。它用 TypeScript、Cordis 和 DeepSeek 把模型请求、文件编辑、检查和预算停止写成事件。任务中断后可恢复会话，审计时可以定位请求状态、消耗和当前补丁对应的验证证据。
 
-会话保存为追加式的 JSONL 事件日志。进程崩溃或预算耗尽后，可以从日志重建状态，在原任务上继续；结果未知的工具调用不会被自动重跑。
+![mini-DSH Trace Viewer 实际运行截图，显示超时配置任务的请求时间线、估算用量和选中事件详情](docs/images/trace-viewer.png)
 
-https://github.com/user-attachments/assets/e5494d83-0e59-4e75-a67f-4be3f7e8c2be
-
-文档：[使用指南](docs/USAGE.md) · [架构](docs/ARCHITECTURE.md) · [文档索引](docs/README.md)
-
-## 项目状态
-
-mini-DSH 仍在迭代，配置项和命令可能变化。当前版本为 [v0.3.2](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.3.2)，通过 GitHub Release 分发。
-
-路径与命令闸门是应用层策略，不是操作系统隔离。在重要的仓库上运行之前，请先阅读[已知边界](#已知边界)。
+[五分钟演示](docs/RECRUITER_WALKTHROUGH.md) · [使用指南](docs/USAGE.md) · [工程案例](docs/HARNESS-CASES.md) · [文档索引](docs/README.md)
 
 ## 运行
 
-需要 Node.js 22 或更高版本、pnpm 11.22.0 和 Bash。Windows 上使用 Git for Windows 自带的 Bash。
+需要 Node.js 22 或更高版本、pnpm 11.22.0 和 Bash。Windows 使用 Git for Windows 提供的 Bash。
 
 ### 离线演示
 
@@ -26,97 +18,56 @@ mini-DSH 仍在迭代，配置项和命令可能变化。当前版本为 [v0.3.2
 git clone https://github.com/BeforeLanding/mini-DSH.git
 cd mini-DSH
 pnpm install --frozen-lockfile
-pnpm build
-node dist/src/index.js demo fix
+pnpm trace:demo
 ```
 
-演示用预设的模型响应驱动真实的 harness 路径，不需要 API key，结束时打印 `demo result: PASS`。其余演示：
-
-| 命令 | 内容 |
-|---|---|
-| `pnpm demo:fix` | 读规则、定位、编辑、检查失败后再修复，最后查看 diff 和检查记录 |
-| `pnpm demo:resume` | 预算停止后在同一任务上继续 |
-| `pnpm demo:compact` | 压缩历史，原始事件保留，可按事件号回读 |
-| `pnpm demo:unknown` | 进程崩溃后，结果未知的工具调用与陈旧锁如何处置 |
-| `pnpm demo:orchestrate-parallel` | 两个 worker 并行，第二波次读取整合后的产物 |
-| `pnpm demo:orchestrate-crash` | worker 崩溃后，`resume` 不重跑已完成的结果 |
+从终端输出打开 HTML。演示使用预设的模型响应和真实的 Harness、Git 与检查命令，可离线复现。首次安装依赖可能访问包注册表，演示无需 API key。
 
 ### 接入 DeepSeek
 
-把 `.env.example` 复制为 `.env`（已有则保留），填写 `DEEPSEEK_API_KEY`，然后运行：
+将 `.env.example` 复制为 `.env`（已有则保留），填入 `DEEPSEEK_API_KEY` 后运行 `pnpm start`。默认工作区为当前目录，写文件、编辑和执行 Bash 默认需要审批，真实模型调用按供应商计费。
+
+从 [v0.4.0 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) 获取 CLI 安装包和 SHA-256 校验文件。tarball 安装、配置和会话命令见 [使用指南](docs/USAGE.md)。
+
+## Trace Viewer
 
 ```sh
-pnpm start
+mini-dsh trace path/to/events.jsonl --out report.html
+mini-dsh trace path/to/events.jsonl --out report.json
 ```
 
-看到 `User >` 后输入任务。默认工作区是当前目录；要操作其他项目，设置 `MINI_DSH_WORKSPACE`。写文件、编辑文件和执行 Bash 默认需要审批。真实模型调用会产生 API 费用。
-
-会话中的常用命令：
-
-| 命令 | 用途 |
-|---|---|
-| `/diff`、`/report` | 查看文件改动和检查记录 |
-| `/budget`、`/continue` | 查看预算；预算停止后继续同一任务 |
-| `/compact` | 压缩当前任务的历史 |
-| `/exit` | 退出 |
-
-完整命令、预算配置和 Release tarball 的安装方式见[使用指南](docs/USAGE.md)。
-
-## 评测
-
-评测使用 90 道 SWE-bench Verified 题，三组配置使用同一模型 `deepseek/deepseek-flash`、同一命令环境和同一 token 上限：mini-SWE-agent 2.4.6 解决 57 题，不开长任务组件的 mini-DSH 解决 61 题，打开组件后解决 74 题。
-
-打开组件后，成本约为 mini-SWE-agent 的 2.6 倍。没有做逐项消融，差距不能归到某一个组件上。这些组件在 main 上默认关闭，开关见[使用指南](docs/USAGE.md#长单任务的可选组件)；设置、配对检验与限制见 [SWE-bench 结果](docs/SWE-BENCH-RESULTS.md)。
-
-多 agent 编排的第一批真实模型运行中，两类配置的夹具与提示缓存设置不一致，结果不能说明编排优于单 agent，见[编排结果](docs/superagent/RESULTS-20261108.md)。
+源码检出可先运行 `pnpm build`，再用 `node dist/src/index.js trace` 执行同样的导出。输出文件须为新路径。HTML 可直接在浏览器离线打开，浏览器可导入已导出的投影 JSON。默认导出使用结构字段允许列表及会话内别名。`--private` 会额外包含文件路径和命令预览，仅适合本机查看。原始会话可能包含敏感材料，公开前仍需人工审查导出物。Viewer 只读取文件，不执行工具、不恢复会话，也不发送模型请求。终端速查可用 `inspect --trace`。 [界面设计与证据边界](docs/TRACE-VIEWER.md) · [三份可导入的历史样本](docs/samples/TRACE-SAMPLES.md)
 
 ## 架构
 
-![mini-DSH 架构：入口与装配、Agent Loop、上下文管理、模型与工具、事件日志及其派生的恢复、检查与交付证据](docs/images/architecture.png)
+![mini-DSH 架构，包含 CLI、Agent Loop、模型派发、上下文和预算、工具及验证、事件日志与恢复、编排和 Trace Viewer](docs/images/architecture.svg)
 
-CLI、模型适配器、工具和 MCP 都以 Cordis 插件的形式注册服务。生产入口、离线演示和评测共用 [`createHarness`](src/app/create-harness.ts) 完成装配。
+| 能力 | 实现入口与行为 |
+| --- | --- |
+| 装配与执行 | [createHarness](src/app/create-harness.ts) 供 CLI、离线演示和评测装配。[Agent Loop](src/core/agent-loop-runtime.ts) 协调模型与工具。 |
+| 逐次派发 | [model-dispatch](src/core/model-dispatch.ts) 在每次尝试前检查余额。主请求、重试和摘要采用相同的请求次数与单次超时约束。 |
+| 事件与恢复 | [event-store](src/core/event-store.ts) 追加原始 JSONL，[session-runtime](src/core/session-runtime.ts) 重建会话。明确拒绝、未派发和可能已派发但用量未知的处理不同。未知工具副作用需要核查。 |
+| 上下文与验证 | [compaction-runtime](src/core/compaction-runtime.ts) 压缩模型请求投影，原始事件仍可回读。[task-verification](src/core/task-verification.ts) 将检查绑定候选文件版本，修改后旧记录会标为过期。 |
+| 可选多 Agent | [orchestrator](src/orchestration/orchestrator.ts) 为各 worker 使用独立 Git worktree。宿主检查写集、按序整合并复验，显式启用。 |
 
-`events.jsonl` 是会话的唯一事实来源。发给模型的请求上下文、用量统计和 `/report` 的内容都从事件派生；压缩只改变请求，不删除原始事件。
+默认 CLI 以单 Agent 为主。只读委派、显式编排及[长单任务组件](docs/USAGE.md#长单任务的可选组件)按需启用。逐次预算和恢复取舍见[架构说明](docs/ARCHITECTURE.md)及[设计取舍](docs/context-budget/DECISIONS.md)。
 
-| 目录 | 职责 |
-|---|---|
-| `src/app/` | 装配、配置、离线演示与编排命令 |
-| `src/core/` | agent loop（智能体循环）、事件日志、恢复、上下文与预算 |
-| `src/orchestration/` | 多 agent 计划、worktree、整合与恢复 |
-| `src/plugins/` | 把运行能力注册为 Cordis 服务 |
-| `src/models/` | DeepSeek 流式协议适配器 |
-| `src/tools/` | 文件读写、搜索、Bash、变更与检查报告 |
+## 评测
 
-主要行为：
+历史实验用 `deepseek/deepseek-flash` 在 90 道 SWE-bench Verified 留出题上完成 270 次运行。下表沿用当时官方评分及各臂当时送评的补丁，估算成本按冻结的历史价格复算。
 
-- 编辑文件前加载作用域内的 `AGENTS.md`。
-- 编辑带文件版本指纹，用于发现冲突；检查记录绑定文件版本，文件之后再变，`/report` 会把该记录标为过期。
-- 模型请求、工具调用、时间和 token 都有可配置的预算；触顶时停止调度并记录原因。
-- `inspect` 只读取日志，不请求模型，也不执行日志中的工具。
-- `mini-dsh orchestrate run` 为每个 worker 建立独立的 harness 和 git worktree，由宿主按序 cherry-pick 整合，再运行检查。
+| 历史实验臂 | 官方通过 | 正常完成且通过 | 预算停止且通过 | 空补丁 | 请求 | 估算成本 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| mini-DSH full | 74/90 | 49 | 25 | 3 | 2,915 | $3.640 |
+| mini-DSH minimal | 61/90 | 30 | 31 | 24 | 1,737 | $1.647 |
+| mini-SWE-agent 2.4.6 | 57/90 | 56 | 1 | 29 | 1,477 | $1.396 |
 
-各部分的实现见[架构说明](docs/ARCHITECTURE.md)，主要取舍见[设计取舍](docs/context-budget/DECISIONS.md)和[工程案例](docs/CASES.md)。
+full 的组件组合与提示都属于实验配置，约为外部基线估算成本的 2.6 倍。这批没有逐项消融。mini-DSH 两臂在停止后导出工作区，外部基线读取原生提交。29 条外部空补丁中有 18 条终止后仍留存 tracked 修改，评分沿用原结果。Astropy 的一份留存 diff 与其他两臂通过的补丁逐字节相同。留存文件无法复原预算首次触线的状态，统一回收候选还缺官方重评分。 [原始口径、限制与离线复算](docs/SWE-BENCH-RESULTS.md)
 
-## 已知边界
+Matplotlib 的已有测试两次通过，最终因修错层级而未通过官方评分。scikit-learn 的已通过补丁内容出现后，仍产生了 343,013 token 的历史后缀。严格影子规则在 180 条已曝光开发轨迹上提出 0 次停止建议，保留为验证缺口诊断。实际省量与误停风险尚未测定。 [真实轨迹分析](docs/PROGRESS-EVIDENCE.md) · [独立候选评分原型](docs/PROSPECTIVE-SHADOW.md)
 
-- 路径与命令闸门是应用层策略，不是操作系统隔离；Bash 可以访问当前用户有权限的所有文件。
-- `/diff` 只覆盖文件工具做的修改，Bash 的改动需要用 Git 查看。恢复只重建事件状态，不还原文件快照。
-- token 数是估算值，预算不等于费用硬上限。
-- macOS 上的安装未验证。
+## 边界与来源
 
-## 开发
-
-```sh
-pnpm check   # strict 类型检查、构建与产物语法检查
-pnpm test    # 核心与 Cordis 集成测试，不需要模型 API key
-```
-
-CI 覆盖 Ubuntu / Windows 与 Node.js 22 / 24，另有 Linux bubblewrap 隔离测试和仓库外安装检查。开发记录见[文档索引](docs/README.md)与 [PROGRESS](PROGRESS.md)。
-
-面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
-
-## 许可证
-
-[MIT](LICENSE)
-
-来源说明见 [NOTICE](NOTICE)。
+- 路径与命令闸门工作在应用层。普通 Bash 仍可触达当前用户有权访问的文件。恢复重建事件状态，磁盘内容由 Git 或文件备份管理。Token 估算用于调度，实际计费以供应商账单为准。
+- 自 [mini-dsh 教程](https://github.com/huangjunsen0406/mini-dsh) 的 `c5fc9c4` 继承 JavaScript CLI、Cordis、基础文件/Shell 工具与单 Agent 交互。自 `43e3829` 起扩展 TypeScript、可审计恢复、预算与压缩、版本化验证、编排、评测与观测。事件投影借鉴事件溯源，工具消息沿用供应商协议，实验使用公开 SWE-bench Verified 和 mini-SWE-agent。 [来源说明](NOTICE)
+- `pnpm check`、`pnpm lint` 和 `pnpm test` 可本地验证。CI 覆盖 Windows / Ubuntu 与 Node.js 22 / 24，另有 Linux 隔离及仓库外安装检查。macOS 安装尚未验证。 [当前进展](PROGRESS.md) · [开发规则](AGENTS.md) · [MIT 许可证](LICENSE)
