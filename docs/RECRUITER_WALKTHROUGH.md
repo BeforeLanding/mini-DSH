@@ -1,50 +1,43 @@
-# mini-DSH：五分钟项目讲解
+# mini-DSH 面试演示
 
-本页是讲解提纲，只讲工程线索与取舍；模型评测见 [SWE-bench 三臂对照](SWE-BENCH-RESULTS.md)；编排四臂第一批见[结果页](superagent/RESULTS-20261108.md)，它不支持“编排更好”的结论；项目介绍见 [README](../README.md)，完整安装、配置和命令说明见 [使用指南](USAGE.md)。主分支以单 Agent 操作单个本地工作区，目标是让编辑、验证、预算停止与恢复留下可检查的事件证据。多 Agent 编排（M1–M4）已合入 main，随 v0.3.0 发布；其契约与离线证据见 [docs/superagent](superagent/DEVELOPMENT.md)。
+[README](../README.md) · [架构](ARCHITECTURE.md) · [使用指南](USAGE.md) · [工程案例](HARNESS-CASES.md)
 
-## 五分钟演示顺序
+## 同一个任务贯穿演示
 
-1. **约 1 分钟：定位。** 打开 [README](../README.md) 的架构图和[架构一节](../README.md#架构)，说明生产 CLI 和评测入口共用 [createHarness](../src/app/create-harness.ts)。
-2. **约 1 分钟：查看有效配置。** 在已按 README 安装依赖并构建的仓库运行 `node dist/src/index.js --show-config`。指出配置值及来源、工作区、预算；无需 API key，不发模型请求。已有 `MINI_DSH_SESSION_ID` 时应先移除该环境变量，或在交互会话用 `/budget` 查看恢复会话。
-3. **约 2 分钟：脚本化机制演示。** 运行 `pnpm demo:compact`，依次看压缩前后请求投影、事件仍保留、`read_history` 回读。脚本使用预设模型响应；它证明 Harness 路径可演示，不代表真实模型完成编程任务。演示最后会打印生成的 `events.jsonl` 路径。
-4. **约 1 分钟：检查日志。** 将上一步打印的路径填入 `$log`，运行 `node dist/src/index.js inspect $log --trace`。指出完整性、最近一次 run 状态、usage 和有限事件轨迹；`inspect` 不执行日志里的工具，也不恢复会话。若时间允许，再运行 `pnpm demo:fix` 看脚本化编辑与公开检查。
-5. **可选：编排演示。** 在 main 上运行 `pnpm demo:orchestrate-parallel`：只读 planner 生成两波次计划，两个 worker 的区间重叠，第三个任务在第二波次读取整合后的依赖；演示最后用工作区之外的隐藏验收器复验。再运行 `pnpm demo:orchestrate-crash` 看 `resume` 不重跑已完成结果、未知副作用需要人工决定。两者都是脚本模型，不发真实请求。
+为 HTTP 和队列客户端统一超时配置。缺失值和空字符串使用默认 30，显式的 0 必须保留。离线脚本使用预设模型响应，实际执行仓库修改、Git 与测试。独立验收器由宿主在工作区外运行。
 
-以上演示命令无需模型密钥；依赖首次安装可能访问包注册表。`pnpm start` 或已安装的 `mini-dsh` 进入交互模式时需要 `DEEPSEEK_API_KEY`，实际对话可能产生费用。本地 tarball 安装已在 Windows 验证，Linux 由 CI 的 `package-install` job 验证，npm 尚未发布；macOS 安装未验证。
+```sh
+pnpm trace:demo
+```
 
-第二阶段答辩可选 [五个案例](HARNESS-CASES.md) 中的两个。先展示重试 cap 和未派发重放，再用 Matplotlib 与 scikit-learn 对照提前停止的代价。简历可把“恢复了哪些状态”“做了何种受控故障注入”“历史评测复算和产物差异”写成可核实成果。教程基线与提交史见 [NOTICE](../NOTICE)，个人设计、实现和验证贡献由本人确认。此阶段开发分支的行为与历史发布版分别说明。
+已安装含该功能的候选包时也可运行 `mini-dsh demo trace`。事先运行一次，保留终端打印的 `trace.html`、`evidence.json`、`patch.diff` 和原始 `events.jsonl`。将 `trace.html` 在浏览器本地打开。现场运行遇到终端或浏览器问题时，用准备好的 HTML 和检查记录继续。同一演示的 README 截图也可离线展示。所有演示无需模型密钥。
 
-## 三项有证据支持的工程贡献
+| 时间 | 怎么讲和怎么操作 | 可以打开的依据 |
+| --- | --- | --- |
+| 30 秒 · GitHub | “本地 Coding Agent 卡在中途时，如何知道做过什么、如何继续，以及哪个版本真正通过了测试？”打开 README 首屏，指出同一任务的两次 run 和恢复事件。 | [README](../README.md) |
+| 90 秒 · 项目介绍 | 先交代 TypeScript、Cordis 与追加式日志。展示 HTTP 窄检查绿、双客户端契约红、第一次预算停止。完成恢复后重新运行双客户端检查，并比对最终补丁及宿主独立验收。 | `trace.html` · `evidence.json` |
+| 3 分钟 · 技术演示 | 展开第一次 run，核对请求耗尽和被跳过的工具计划。筛到第二次 run，查看持久会话中的同一任务、恢复后执行一次的延后读取和新的检查。在终端找到最终补丁路径。 | [请求派发](../src/core/model-dispatch.ts) · [恢复](../src/core/session-runtime.ts) |
+| 5 分钟 · 完整演示 | 前两分钟看第一个局部修复及停止。后两分钟看恢复后修改共享 helper、撤去局部 workaround、重新公开验证。最后一分钟打开独立验收和最终 diff，说明公开检查绿仍然只覆盖相应规格。 | [版本化验证](../src/core/task-verification.ts) · [Matplotlib 等历史案例](samples/TRACE-SAMPLES.md) |
+| 10 分钟 · 深入讨论 | 加讲本地派发与供应商接收之间的崩溃窗口、未知用量保留和恢复策略。再用 Astropy 说明回收口径，用 scikit-learn 对照过早和过晚停止。收尾说明影子策略仍然是离线诊断。 | [崩溃窄窗与补丁回收](HARNESS-CASES.md) · [独立候选评分](PROSPECTIVE-SHADOW.md) |
 
-1. **可恢复事件链与只读检查。** [event-store.ts](../src/core/event-store.ts)、[session-runtime.ts](../src/core/session-runtime.ts) 保存并重建 JSONL 状态；[session-inspect.ts](../src/core/session-inspect.ts) 对已有日志做有界、脱敏的只读汇总。可用上面的 `inspect` 演示，故障边界见 [使用指南](USAGE.md#只读检查会话日志)。
-2. **预算与上下文投影。** [agent-loop-runtime.ts](../src/core/agent-loop-runtime.ts)、[compaction-runtime.ts](../src/core/compaction-runtime.ts) 管理请求前预留、主动摘要和停止；[history-read.ts](../src/core/history-read.ts) 从原始事件回读。`demo:compact` 可直接展示投影变小而历史未删除。
-3. **有界工具和版本化验证。** [files.ts](../src/tools/files.ts)、[bash.ts](../src/tools/bash.ts) 实现文件/命令闸门；[task-verification.ts](../src/core/task-verification.ts) 将公开检查证据绑定到候选文件版本。`demo:fix` 展示顺利路径；更多失败边界见[设计取舍](context-budget/DECISIONS.md)。
+## 现场判读顺序
 
-## 多 Agent 编排
+1. 在第一次 run 找到局部修复后的两个公开检查结果。先讲哪些输入和调用点受到检查，指出外部验收失败。
+2. 查找预算停止与跳过的读取。把准备执行、实际启动和收到结果分别读出来。
+3. 展开第二次 run。说明重新打开持久日志时沿用的任务状态，以及恢复时延期读取的处理。旧检查与当前候选版本分别查看。
+4. 用 `patch.diff` 确认共享 helper 的最终改动，用 `evidence.json` 确认外部验收。独立验收证明这次夹具交付满足已定义的合同。
 
-同一根任务内、宿主驱动的多写入者闭环：计划校验 → 每个 worker 一个独立 Harness + git worktree → 宿主提交与写集检查 → 按序 cherry-pick 整合 → 整合后复验。三项有代码与测试证据的贡献（均不等于模型能力结论）：
+备用终端命令如下。把第二行的路径换成演示打印的真实路径。
 
-1. **根任务账本不因崩溃把未知用量当作 0。** 同一个预留-派发-结算状态机既服务只读委派（会话日志），也服务多写入者编排（独立编排日志）；崩溃后保留 unknown 用量并要求人工确认，429 只释放预留并共享冷却。[task-group-budget.ts](../src/core/task-group-budget.ts)、[group-journal.ts](../src/orchestration/group-journal.ts)。
-2. **宿主确定性整合。** 写集事后强制、按序 cherry-pick、冲突即停并转人工决定、整合后复验且证据绑定 tree SHA；用户工作树 HEAD/状态不变。[integrator.ts](../src/orchestration/integrator.ts)、[verifier.ts](../src/orchestration/verifier.ts)。
-3. **attempt 级恢复。** `resume` 采用已完成的 worker 结果而不重跑（provider 调用数不增加），整合按记录基线重置后重放；未知副作用与冲突转人工决定。[recovery.ts](../src/orchestration/recovery.ts)、[faults.ts](../src/orchestration/faults.ts)。
+```sh
+pnpm demo:fix
+node dist/src/index.js inspect path/to/events.jsonl --trace
+```
 
-离线证据：`pnpm demo:orchestrate-single` / `-parallel` / `-crash`，以及 `pnpm eval:orchestrate --validate-only`（组合夹具正反例 + S/D/R/R-serial 四臂装配，provider 请求为 0）。真实模型第一批已执行：编排臂 4/4、单 Agent 臂 2/4，但差异来自夹具规格只写在固定计划里、以及两类臂的提示缓存配置不同，[结果页](superagent/RESULTS-20261108.md)写明了这些混杂；不要把它说成已验证的效率或成功率提升。
+## 追问入口
 
-## 三个关键取舍
-
-- **稳定前缀与规则新鲜度：** frozen 会话复用保存的时间及规则快照，帮助保持提示前缀稳定；磁盘规则更新需新会话或 `/reset` 才进入系统提示，`project_context` 仍读取当前文件。生产默认是项目上下文 `live`、运行时钟 `frozen`，两者不是同一个开关。见 [使用指南](USAGE.md#生产配置与-v21-对照)。
-- **预算停止与产物验收：** token 等预算触顶会停止调度，即使退出候选通过独立验收，也不记为“可靠完成”。[NX-45 公开证据摘要](context-budget/NX-45-PUBLIC-EVIDENCE.md)分别列出两种口径。
-- **严格回放与环境动态字段：** 原录制请求和回放请求做指纹比较；限定的 Bash 工作区根和 `durationMs` 可在比较副本中归一化，命令与输出等仍严格比较。原录制保持不变。见 [NX-44 回放复盘](context-budget/NX-44-REPAIR-REPLAY.md)。
-
-## 已知限制
-
-- 默认仍是单 Agent、单本地工作区；应用层路径和命令闸门不等于操作系统隔离。多 Agent 编排需显式运行 `orchestrate`，其真实模型四臂第一批的结论是“不能说明编排更好”。
-- v0.3.2 tarball 由 GitHub Release 分发。仓库外安装覆盖 Windows 含空格路径和 Ubuntu CI，真实交互需要模型密钥，零付费演示使用脚本化响应。
-- SWE-bench 三臂对照的结论须连同约 2.6 倍成本与未做逐项消融一起陈述，见 [SWE-BENCH-RESULTS](SWE-BENCH-RESULTS.md)。编排四臂第一批不支持“编排更好”，混杂因素见[结果页](superagent/RESULTS-20261108.md)。更早的开发集探索不构成可靠完成率或泛化提升，也不能把组合策略结果单独归因于稳定前缀或主动压缩；公开仓库只有脱敏摘要，原始事件仅本地保存。协议边界见 [EVALUATION-SWEBENCH](EVALUATION-SWEBENCH.md)。
-
-## 简历描述草案
-
-- 构建 TypeScript / Cordis 本地编程 Agent Harness，实现事件持久化、崩溃恢复与只读日志检查；恢复时区分 `skipped` / `unknown`，不重放可能已产生副作用的工具。
-- 实现预算约束下的请求投影、上下文压缩与按事件号回读；压缩不删除原始事件，离线演示可复算投影缩减与原文保留。
-- 设计开发集对照的冻结协议、独立产物验收与 usage 口径，把完成、验收和成本分开报告，不把机制证据当作成功率。
-- 实现宿主驱动的多 Agent 编排（v0.3.0 起发布）：独立 worktree 并行执行、写集检查、确定性整合与整合后复验；崩溃恢复采用已完成结果而不重跑，未知用量需人工确认。离线演示与四臂装配通过；真实模型第一批已执行，结论是“不能说明编排更好”，见[结果页](superagent/RESULTS-20261108.md)。
+- **为何重试也要检查预算？** 前次失败可能已派发并消耗额度。重试重新构建剩余输出上限。看 [逐次预算与恢复案例](HARNESS-CASES.md)。
+- **能承诺 exactly-once 吗？** 本地日志写入与外部接收存在不可消除的时间窗。明确拒绝与持久派发后未知采用不同处理。看 [模型、重试与预算](ARCHITECTURE.md#模型重试与预算)。
+- **为什么已有测试通过仍会交付错误？** 测试结论只适用于候选和覆盖到的需求。真实 Matplotlib 案例中，调用点 workaround 未修共享路径。看 [验证证据分析](PROGRESS-EVIDENCE.md)。
+- **为何等价补丁可能得到不同的官方结果？** watchdog 后从工作区导出与读取原生提交落在不同产物边界。看 [历史评分与回收](SWE-BENCH-RESULTS.md#结束原因与回收取证)。
+- **怎么避免修好后继续浪费？** 真实长尾说明存在机会。在线能用的证据必须出现在决策时点，同时绑定候选版本，并能覆盖需求。看 [前缀回放结果](PROGRESS-EVIDENCE.md)。

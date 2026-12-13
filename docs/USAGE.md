@@ -91,6 +91,20 @@ node dist/src/index.js inspect "$log" --trace
 - 退出码：`0` 表示读到的 JSONL 全部通过校验；`2` 表示只能确认损坏/截断前的部分证据；`1` 表示参数或文件读取失败。
 - `0` 不表示任务成功：没有 `run/finish` 时最近 run 为 `unrecorded_end`，生产日志也没有独立产物验收。派发后缺 usage 计入未知请求数；provider 输入 token 已包含缓存命中，不重复相加，也不估算历史费用。旧日志反映当时的模型和代码，不代表当前配置。
 
+## Trace Viewer
+
+构建后，在仓库运行以下命令。已安装含该功能的 tarball 时，将 `node dist/src/index.js` 改为 `mini-dsh`。
+
+```sh
+pnpm trace:demo
+node dist/src/index.js trace path/to/events.jsonl --out report.html
+node dist/src/index.js trace path/to/events.jsonl --out report.json
+```
+
+`pnpm trace:demo` 是仓库内的零模型费用演示。安装含该功能的 tarball 后可以运行 `mini-dsh demo trace`。两种入口都打印 HTML、源事件、补丁和独立验收记录的位置。HTML 可直接在本机浏览器离线打开，也可导入格式对应的投影 JSON；原始 JSONL 由 CLI 读取。输出地址须为新文件。默认只导出结构化允许字段并使用别名。`--private` 额外包含路径和命令预览，仅在本机有明确需要时使用。请在公开前检查导出物。
+
+从时间线判读结果时，先看日志完整性，再区分工具计划、实际调用和结果。模型请求的未知用量与当前补丁的过期检查应按未知和历史证据处理。Viewer 只做观察，续跑通过原会话的 CLI 命令执行。 [架构与边界](ARCHITECTURE.md#只读轨迹投影) · [历史样本](samples/TRACE-SAMPLES.md)
+
 ## 检查生效配置
 
 ```shell

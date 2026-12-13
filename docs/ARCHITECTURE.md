@@ -61,6 +61,10 @@ mini-DSH 是用 TypeScript ESM 编写、基于 Cordis 插件的编程 Agent Harn
 - 必需的 CI 隔离 job 会安装 bubblewrap、准备固定版本的 Node 运行时，并在任何必需的测试被跳过时失败。
 - `scripts/recompute-report.ts` 校验 `SHA256SUMS`，从 `events.jsonl` 重建 `report.json`，并与 `docs/RESULTS.md` 比较。合成样例与能力主张相互独立。
 
+## 只读轨迹投影
+
+[`trace-report.ts`](../src/app/trace-report.ts) 将会话 JSONL 派生为可离线打开的 HTML 或结构化 JSON。原始会话仍供 `inspect` 和恢复逻辑读取。浏览器消费投影文件，不加载执行 Harness、模型适配器或工具。默认投影仅允许审核过的结构字段并使用局部别名；显式私有导出可以带有限的文件路径和命令预览。阅读轨迹时，将缺失或未能证明的状态保留为未知；当文件版本变化时，检查成功只能作为原候选的历史证据。 [使用与复现](USAGE.md#trace-viewer)
+
 ## 安装后的 CLI
 
-`mini-dsh` 提供 `--help`、`--version`、`--show-config`、`inspect` 和离线的 `demo [fix]`。交互式使用需要 `DEEPSEEK_API_KEY`；`demo`、`inspect` 和 `--show-config` 不需要。
+`mini-dsh` 提供 `--help`、`--version`、`--show-config`、`inspect`、`trace` 和离线的 `demo [fix|trace]`。需要模型密钥的场合包括真实交互、使用真实模型的编排与续跑。
