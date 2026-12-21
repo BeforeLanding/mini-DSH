@@ -43,6 +43,8 @@
 
 需要 Node.js 22+、pnpm 11.22.0、Git 和 Bash。Windows 可使用 Git for Windows 提供的 Bash。
 
+### 离线演示
+
 ```sh
 git clone https://github.com/BeforeLanding/mini-DSH.git
 cd mini-DSH
@@ -52,7 +54,9 @@ pnpm trace:demo
 
 首次安装依赖可能需要联网。演示在临时 Git 仓库执行，无需密钥。打开终端打印的 `trace.html` 查看完整示例，用 `patch.diff` 核对补丁，用 `evidence.json` 查看独立验收。[五分钟演示](docs/RECRUITER_WALKTHROUGH.md)
 
-**接入 DeepSeek** 时，若没有 `.env`，将 `.env.example` 复制为 `.env`，填入 `DEEPSEEK_API_KEY` 后运行 `pnpm start`。真实请求按供应商计费。也可使用 [v0.4.0 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) 的 CLI 安装包与 SHA-256 校验文件。[安装、预算和会话恢复](docs/USAGE.md)
+### 接入 DeepSeek
+
+若没有 `.env`，将 `.env.example` 复制为 `.env`，填入 `DEEPSEEK_API_KEY` 后运行 `pnpm start`。真实请求按供应商计费。也可使用 [v0.4.0 Release](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) 的 CLI 安装包与 SHA-256 校验文件。[安装、预算和会话恢复](docs/USAGE.md)
 
 ## Trace Viewer
 

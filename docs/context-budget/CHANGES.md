@@ -2,6 +2,8 @@
 
 ### 作品展示（2026-12-21）
 
+4. PR #48 的首次 CI 发现 `558605b` 遗漏了来自 DECISIONS 和测试夹具的三条反向链接。恢复 README 的“离线演示”和“接入 DeepSeek”标题。加入 `dist/test/docs-links.test.js` 复测下述三套展示检查，14 项通过。
+
 3. README 与个人贡献。部署配置提交 `ca4e605`。核对教程基线的内存会话和当前源码，截图来自本机项目子路径。检查 README、文档索引、回放说明和演示手册共 98 个相对链接及 README 锚点。`node --test dist/test/display-policy.test.js dist/test/progress-sync.test.js dist/test/trace-samples.test.js` 13 项通过，`biome check .` 337 文件通过。离线压缩包三文件与源码逐字节一致。
 
 2. Pages。回放提交 `5491411`。PyYAML 读取工作流，断言触发条件、权限与三文件清单。将同一清单放在本机 HTTP 服务的 `/mini-DSH/` 下复验四档宽度、全部步骤和深链接。`node scripts/check-replay.mjs <站点目录>` 六项通过。未向 GitHub 发布。
