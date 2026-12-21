@@ -1,0 +1,124 @@
+* { box-sizing: border-box }
+:root {
+  --ink: #17243d;
+  --soft: #53637e;
+  --blue: #2c54d4;
+  --rule: #dce3ee;
+  font: 16px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: #f4f7fc;
+}
+body, p, h1, h2, ol, dl, dd, pre { margin: 0 }
+.wrap { width: min(1112px, 92%); margin: auto }
+a, button, strong, dd, div:where(.code) > div { display: inline-flex; align-items: center; gap: 8px }
+a, button { color: inherit; text-decoration: none; font: inherit; cursor: pointer }
+a:hover { color: var(--blue) }
+:focus-visible { outline: 3px solid #ea8f25; outline-offset: 2px }
+:where(svg:not(.branch)) { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none }
+header { background: white; border-bottom: 1px solid var(--rule) }
+header .wrap, nav, .intro, footer, .controls, .rail-head, dl div { display: flex; align-items: center }
+header .wrap { height: 68px; gap: 24px; font-size: 14px }
+strong { font-size: 21px; letter-spacing: -.6px; gap: 11px }
+strong svg { width: 33px; height: 33px; stroke: none }
+.app { border-left: 1px solid var(--rule); padding-left: 20px; color: var(--soft) }
+header a:first-of-type { margin-left: auto }
+.repo { font-weight: 600; border: 1px solid #d3dbe9; padding: 5px 13px; border-radius: 7px }
+nav { gap: 34px; border-bottom: 1px solid var(--rule) }
+nav a { font-size: 15px; color: var(--soft); font-weight: 600; padding: 19px 3px 15px; border-bottom: 3px solid transparent; margin-bottom: -1px }
+nav [aria-current=page] { color: var(--blue); border-color: currentColor }
+.intro, .rail-head, dl div, footer { justify-content: space-between }
+.intro { padding: 30px 0 28px; gap: 22px }
+#source { color: var(--blue); font-size: 13px; font-weight: 600; white-space: pre-wrap }
+h1 { font-size: clamp(26px, 2.45vw, 36px); line-height: 1.38; text-wrap: balance; letter-spacing: -.7px; margin: 7px 0 }
+p, dt { color: var(--soft) }
+.branch { width: 25%; flex: none }
+.player { background: white; border: 1px solid #d8e0ef; border-radius: 16px; box-shadow: 0 8px 24px #203b7809, 0 2px 4px #203b7805; display: grid; grid-template-columns: 25% minmax(0, 1fr) }
+aside { background: #fafbfe; border-right: 1px solid var(--rule); border-radius: 16px 0 0 16px; padding: 30px 20px }
+.rail-head { margin: 0 10px 19px }
+:where(.rail-head) h2 { font-size: 16px }
+#progress { font-size: 14px; color: var(--soft); font-variant-numeric: tabular-nums }
+ol { list-style: none; padding: 0 }
+li { position: relative }
+li + li { margin-top: 8px }
+li a { display: flex; gap: 14px; font-size: 15px; padding: 14px 12px; border-radius: 9px; color: #40516e }
+li span { border: 1px solid #cbd5e6; background: white; font: 600 14px/26px "Segoe UI", sans-serif; border-radius: 50%; width: 28px; text-align: center }
+li:not(:last-child)::after { content: ""; position: absolute; background: #d1dbeb; width: 1px; height: 36px; left: 25px; bottom: -22px; pointer-events: none }
+li a:hover { background: #f1f4fc }
+li [aria-current=step] { background: #e8eefe; color: var(--blue); font-weight: bold }
+li :where([aria-current=step]) span { color: white; background: var(--blue); border-color: var(--blue) }
+article { display: flex; flex-direction: column; padding: 27px 34px 22px; min-width: 0 }
+#scene { flex: 1; min-height: 395px }
+article h2 { font-size: 22px; line-height: 1.45 }
+article p { font-size: 15px; margin-top: 7px; line-height: 1.75 }
+.code { background: #17253c; border-radius: 10px; margin-top: 19px; overflow: hidden; color: #e6edfb }
+div:where(.code) > div { font: 14px/1.5 Consolas, monospace; padding: 10px 19px; background: #21324e; width: 100%; gap: 11px }
+div:where(.code) svg { color: #92b2ff }
+pre { overflow: auto; padding: 12px 0; font-size: 0 }
+pre span { display: block; padding: 0 20px }
+code { font: 14px/25px Consolas, "SFMono-Regular", monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.add { color: #8af1c3; background: #153e3f }
+.remove { color: #ffb4b8; background: #412d42 }
+dl { margin: 12px 0 16px }
+dl div { font-size: 14px; padding: 7px 0 }
+dl div + div { border-top: 1px solid #edf0f6 }
+dd { font-weight: 600; gap: 6px }
+dd svg { width: 16px; height: 16px; border-radius: 50%; stroke-width: 3; stroke: white }
+.ok { color: #067359 }
+.bad { color: #bc344a }
+.warn { color: #995800 }
+dd svg { background: currentColor }
+.controls { gap: 10px; padding-top: 18px; border-top: 1px solid var(--rule) }
+button { background: white; padding: 0 17px; border: 1px solid #cfd8e7; height: 40px; font-size: 14px; font-weight: 600; border-radius: 8px; justify-content: center }
+button:hover:enabled { background: #eef3ff }
+button:disabled { color: #8994a7; border-color: #e3e8f1; cursor: default }
+#play { margin-right: auto; color: var(--blue); border: none; padding: 0 6px }
+#play svg { fill: currentColor; width: 16px }
+#next { background: var(--blue); border-color: var(--blue); color: white }
+#next:hover { background: #2245ba }
+footer { gap: 8px; padding: 19px 2px 28px; font-size: 13px; color: var(--soft) }
+footer a { flex: none; color: var(--blue) }
+@media (max-width: 900px) {
+  .branch { display: none }
+  aside { padding-inline: 10px }
+  li a { gap: 8px; font-size: 14px }
+  article { padding: 24px }
+}
+@media (max-width: 760px) {
+  .app { display: none }
+  header .wrap { height: 56px; gap: 14px; font-size: 13px }
+  strong { font-size: 18px; gap: 7px }
+  strong svg { width: 28px; height: 28px }
+  .repo { padding: 3px 7px; gap: 3px }
+  nav { gap: 0; justify-content: space-between }
+  nav a { font-size: 13px; padding: 13px 0 10px }
+  nav svg:first-child { display: none }
+  .intro { padding: 16px 0 }
+  h1 { font-size: clamp(19px, 5.65vw, 25px) }
+  dl div { padding: 5px 0 }
+  .code { margin-top: 12px }
+  article p, section.intro p { font-size: 14px }
+  .player { display: block }
+  aside { border-radius: 16px 16px 0 0; border-right: 0; border-bottom: 1px solid var(--rule); padding: 13px 9px 11px }
+  .rail-head { display: none }
+  ol { display: flex }
+  li { flex: 1 }
+  li + li { margin: 0 }
+  li a { flex-direction: column; padding: 4px 0; gap: 5px; font-size: 12px; text-align: center }
+  li:not(:last-child)::after { width: calc(100% - 28px); height: 1px; left: calc(50% + 14px); top: 18px }
+  li [aria-current=step] { background: transparent }
+  article { padding: 18px 15px }
+  article h2 { font-size: 19px }
+  div:where(.code) > div { font-size: 12px; padding: 8px 12px; overflow-wrap: anywhere }
+  pre span { padding: 0 10px }
+  code { font-size: 12px; line-height: 20px }
+  #scene { min-height: 0 }
+  .controls { gap: 6px; padding-top: 14px }
+  button { font-size: 13px; padding: 0 10px; gap: 5px }
+  footer { flex-direction: column; align-items: start }
+}
+@media (max-width: 380px) {
+  .controls svg:first-child, #next svg:last-child { display: none }
+  nav a { font-size: 12px }
+  button { padding: 0 7px }
+  li a { font-size: 11px }
+}

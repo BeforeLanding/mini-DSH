@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="逐步回放 mini-DSH 的代码修复、预算停止与恢复，并对照三个 SWE-bench 历史案例。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>mini-DSH · 执行回放</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./replay.css">
+  <script defer src="./replay.js"></script>
+</head>
+<body>
+  <header><div class="wrap">
+    <strong><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#3159da"/><path d="M8 17v4m5-10v14m5-18v22m5-15v10m5-8v4" stroke="white" stroke-width="2.4" stroke-linecap="round"/></svg>mini-DSH</strong>
+    <span class="app">执行回放</span>
+    <a href="https://github.com/BeforeLanding/mini-DSH/blob/main/docs/ARCHITECTURE.md">架构文档</a>
+    <a href="https://github.com/BeforeLanding/mini-DSH" class="repo">GitHub <span aria-hidden="true">↗</span></a>
+  </div></header>
+  <main class="wrap">
+    <noscript>请启用 JavaScript 或阅读 <a href="https://github.com/BeforeLanding/mini-DSH/blob/main/docs/RECRUITER_WALKTHROUGH.md">文字演示</a>。</noscript>
+    <nav id="cases" aria-label="选择案例"></nav>
+    <section class="intro" aria-labelledby="title">
+      <div><div id="source"></div><h1 id="title">mini-DSH 执行回放</h1><p id="summary"></p></div>
+      <svg class="branch" viewBox="0 0 300 104" aria-hidden="true">
+        <defs>
+          <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="5" cy="4" r=".9" fill="#bcc9e1"/></pattern>
+        </defs>
+        <rect width="300" height="104" fill="url(#dots)"/>
+        <g fill="none" stroke="#92a9ed" stroke-width="2.5">
+          <path d="M17 52H281" stroke-dasharray="4 5"/>
+          <path d="M17 52H61C95 52 80 19 117 19H174C213 19 195 52 233 52H281" stroke="#4265db"/>
+          <path d="M61 52C95 52 80 85 117 85H174C213 85 195 52 233 52"/>
+          <g fill="white"><circle cx="61" cy="52" r="6"/><circle cx="233" cy="52" r="6"/><circle cx="111" cy="85" r="5"/></g>
+          <circle cx="130" cy="19" r="12" fill="#4164dc" stroke="white"/>
+          <circle cx="168" cy="85" r="12" fill="#119579" stroke="white"/>
+          <path d="M127 15v8m6-8v8m30 62 3.5 3.5 7-7" stroke="white" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </svg>
+    </section>
+    <div class="player">
+      <aside>
+        <div class="rail-head"><h2>执行时间线</h2><span id="progress"></span></div>
+        <ol id="steps"></ol>
+      </aside>
+      <article>
+        <div id="scene" aria-live="polite" aria-atomic="true"></div>
+        <div class="controls">
+          <button type="button" id="play"></button>
+          <button type="button" id="prev">上一步</button>
+          <button type="button" id="next"></button>
+        </div>
+      </article>
+    </div>
+    <footer><span id="note"></span><a id="evidence" href="https://github.com/BeforeLanding/mini-DSH">查看案例依据 ↗</a></footer>
+  </main>
+</body>
+</html>
