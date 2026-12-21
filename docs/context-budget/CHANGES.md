@@ -1,5 +1,9 @@
 # 改动与验收证据
 
+### 作品展示（2026-12-21）
+
+1. 静态回放。对照 `src/app/portfolio-demo.ts` 和三份公开 JSON 编排 18 个步骤。Windows Chrome 直接打开文件，320、390、768、1366 四种宽度检查逐步点击和溢出，另测键盘、播放切换、刷新定位。`node scripts/check-replay.mjs` 六个入口通过。`pnpm check` 检查 295 个文件，`pnpm lint`、`pnpm test` 通过（748 通过，30 项条件跳过）。
+
 ### 第四阶段 · 本地观测与交付（2026-12-13）
 
 基线审查 `6cbe237`；只读导出 `85493bd`；真实 Git 离线演示 `85200c5`；历史投影 `852e545`；公开文档 `2515d3a`；tarball CI `431aaf8`；公开模型标识 `000a1f9`；投影类型 `7d73224`；候选 quick start `37508d1`。 [审查](../PORTFOLIO-REVIEW.md) · [Viewer](../TRACE-VIEWER.md) · [演示](../RECRUITER_WALKTHROUGH.md)
