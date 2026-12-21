@@ -2,6 +2,8 @@
 
 ### 作品展示（2026-12-21）
 
+3. README 与个人贡献。部署配置提交 `ca4e605`。核对教程基线的内存会话和当前源码，截图来自本机项目子路径。检查 README、文档索引、回放说明和演示手册共 98 个相对链接及 README 锚点。`node --test dist/test/display-policy.test.js dist/test/progress-sync.test.js dist/test/trace-samples.test.js` 13 项通过，`biome check .` 337 文件通过。离线压缩包三文件与源码逐字节一致。
+
 2. Pages。回放提交 `5491411`。PyYAML 读取工作流，断言触发条件、权限与三文件清单。将同一清单放在本机 HTTP 服务的 `/mini-DSH/` 下复验四档宽度、全部步骤和深链接。`node scripts/check-replay.mjs <站点目录>` 六项通过。未向 GitHub 发布。
 
 1. 静态回放。对照 `src/app/portfolio-demo.ts` 和三份公开 JSON 编排 18 个步骤。Windows Chrome 直接打开文件，320、390、768、1366 四种宽度检查逐步点击和溢出，另测键盘、播放切换、刷新定位。`node scripts/check-replay.mjs` 六个入口通过。`pnpm check` 检查 295 个文件，`pnpm lint`、`pnpm test` 通过（748 通过，30 项条件跳过）。
