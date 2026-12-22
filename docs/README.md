@@ -3,7 +3,6 @@
 ## 先读这些
 
 - [README](../README.md) — 项目用途、任务体验、快速开始与能力边界。
-- [免安装交互回放](DEMO-PAGES.md) — 浏览器直接打开四个案例、分享步骤和发布 GitHub Pages。
 - [RECRUITER_WALKTHROUGH](RECRUITER_WALKTHROUGH.md) — 30 秒到 10 分钟的演示路线、源码入口与关键取舍。
 - [ARCHITECTURE](ARCHITECTURE.md) — 事件溯源、请求投影、压缩、工具、MCP 与隔离。
 - [DECISIONS](context-budget/DECISIONS.md) — 五条核心选择的替代方案、代码锚点与测试锚点。

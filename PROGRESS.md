@@ -1,10 +1,8 @@
 # 开发进度
 
-更新：2026-12-21。本页维护当前分支的状态、实际阻塞与下一步。历史实验与分支决定按原日期归档。
+更新：2026-12-13。本页维护当前分支的状态、实际阻塞与下一步。历史实验与分支决定按原日期归档。
 
 ## 当前状态
-
-- [免安装回放](docs/DEMO-PAGES.md)覆盖脚本任务和三个历史案例。可双击 `demo/index.html`，或在 main 上手动运行 Demo Pages 工作流发布。已验证本地文件和项目子路径，尚未执行远端部署。现有本地 Viewer 及 CLI 导出格式保持不变。
 
 - v0.4.0 交付本地 Trace Viewer、零模型费用的 Git 演示和三份脱敏历史样例。示例中调用层局部修复只能通过狭窄测试，共享层修复经预算停止和重开会话后通过独立验收。 [发布页](https://github.com/BeforeLanding/mini-DSH/releases/tag/v0.4.0) · [合入审查](docs/PORTFOLIO-REVIEW.md) · [Viewer](docs/TRACE-VIEWER.md) · [演示](docs/RECRUITER_WALKTHROUGH.md)
 
